@@ -1,0 +1,27 @@
+# Visual Studio, Rider i wyniki kompilacji
+.vs/
+.idea/
+**/bin/
+**/obj/
+*.user
+*.suo
+
+# Sekrety i klucze
+.env
+.env.*
+**/secrets.json
+*.kdbx*
+*.pfx
+*.p12
+*.key
+*.pem
+
+# Prywatne dane i wyniki lokalne
+/private/
+/backups/
+/artifacts/
+*.log
+*.csv
+*.db
+*.db-shm
+*.db-wal
