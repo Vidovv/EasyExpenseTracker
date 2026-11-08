@@ -16,28 +16,35 @@ string RequiredPath(string name)
 }
 
 var keyRingPath = RequiredPath("DataProtection:KeyRingPath");
-var certificatePath = RequiredPath("DataProtection:CertificatePath");
-var passworFile = RequiredPath("DataProtection:CertificatePasswordFile");
 
 if (!Directory.Exists(keyRingPath))
 {
     throw new DirectoryNotFoundException("Brak przygotowanego katalogu kluczy Data Protection");
 }
 
-using var keyCertificate = X509CertificateLoader.LoadPkcs12FromFile(
-    certificatePath,
-    File.ReadAllText(passworFile),
-    X509KeyStorageFlags.EphemeralKeySet);
-
-if (!keyCertificate.HasPrivateKey)
-{
-    throw new InvalidOperationException("Certyfikat Data Protection wymaga klucza prywatnego");
-}
-
-builder.Services.AddDataProtection()
+using var keyCertificate = OperatingSystem.IsWindows()
+    ? null
+    : X509CertificateLoader.LoadPkcs12FromFile(
+        RequiredPath("DataProtection:CertificatePath"),
+        File.ReadAllText(RequiredPath("DataProtection:CertificatePasswordFile")),
+        X509KeyStorageFlags.EphemeralKeySet);
+var dataProtection = builder.Services.AddDataProtection()
     .SetApplicationName("EasyExpenseTracker")
-    .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath))
-    .ProtectKeysWithCertificate(keyCertificate);
+    .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath));
+if (OperatingSystem.IsWindows())
+{
+    dataProtection.ProtectKeysWithDpapi();
+}
+else
+{
+    if (keyCertificate is null || !keyCertificate.HasPrivateKey)
+    {
+        throw new InvalidOperationException(
+            "Certyfikat Data Protection wymaga klucza prywatnego.");
+    }
+
+    dataProtection.ProtectKeysWithCertificate(keyCertificate);
+}
 
 // Add services to the container.
 builder.Services.AddRazorPages();
