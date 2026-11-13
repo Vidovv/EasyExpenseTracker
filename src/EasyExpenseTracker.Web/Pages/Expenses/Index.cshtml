@@ -1,0 +1,36 @@
+@page
+@model EasyExpenseTracker.Web.Pages.Expenses.IndexModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Moje wydatki";
+}
+
+<h1>Moje wydatki</h1>
+<a asp-page="/Expenses/Create" class="btn btn-primary mb-3">Dodaj wydatek</a>
+
+@if(Model.Expenses.Count == 0)
+{
+    <p>Brak wydatków do wyświetlenia.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th scope="col">Data</th>
+                <th scope="col">Opis</th>
+                <th scope="col">Kwota</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var expense in Model.Expenses)
+            {
+                <tr>
+                    <td>@(expense.OccurredOn.ToString("dd.MM-yyyy"))</td>
+                    <td>@(expense.Description)</td>
+                    <td>@(expense.Amount.ToString("F2", CultureInfo.GetCultureInfo("pl-PL")))zł</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

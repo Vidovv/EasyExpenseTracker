@@ -1,6 +1,14 @@
-using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 
+using EasyExpenseTracker.Web.Data;
+using EasyExpenseTracker.Web.Identity;
+
+if (!OperatingSystem.IsWindows())
+{
+    throw new PlatformNotSupportedException("EasyExpenseTracker wymaga systemu Windows.");
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,34 +30,48 @@ if (!Directory.Exists(keyRingPath))
     throw new DirectoryNotFoundException("Brak przygotowanego katalogu kluczy Data Protection");
 }
 
-using var keyCertificate = OperatingSystem.IsWindows()
-    ? null
-    : X509CertificateLoader.LoadPkcs12FromFile(
-        RequiredPath("DataProtection:CertificatePath"),
-        File.ReadAllText(RequiredPath("DataProtection:CertificatePasswordFile")),
-        X509KeyStorageFlags.EphemeralKeySet);
-var dataProtection = builder.Services.AddDataProtection()
+builder.Services.AddDataProtection()
     .SetApplicationName("EasyExpenseTracker")
-    .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath));
-if (OperatingSystem.IsWindows())
-{
-    dataProtection.ProtectKeysWithDpapi();
-}
-else
-{
-    if (keyCertificate is null || !keyCertificate.HasPrivateKey)
-    {
-        throw new InvalidOperationException(
-            "Certyfikat Data Protection wymaga klucza prywatnego.");
-    }
+    .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath))
+    .ProtectKeysWithDpapi();
 
-    dataProtection.ProtectKeysWithCertificate(keyCertificate);
+using var windowsPostgreSql = builder.Environment.IsDevelopment()
+    ? WindowsPostgreSql.CreateDataSource(RequiredPath("PostgreSql:RootCertificate"))
+    : null;
+
+if(windowsPostgreSql is not null)
+{
+    builder.Services.AddDbContext<ApplicationDbContext>(options =>
+        options.UseNpgsql(windowsPostgreSql, postgres =>
+            postgres.MigrationsHistoryTable("__EFMigrationsHistory", "eet_migrations")));
+
+    builder.Services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
+    {
+        options.User.RequireUniqueEmail = true;
+        options.Password.RequiredLength = 15;
+        options.Password.RequireDigit = false;
+        options.Password.RequireLowercase = false;
+        options.Password.RequireUppercase = false;
+        options.Password.RequireNonAlphanumeric = false;
+    })
+        .AddEntityFrameworkStores<ApplicationDbContext>();
+
+
+    builder.Services.ConfigureApplicationCookie(options =>
+    {
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        options.LoginPath = "/Account/Login";
+    });
 }
+
 
 // Add services to the container.
 builder.Services.AddRazorPages();
 
 var app = builder.Build();
+
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
@@ -62,6 +84,11 @@ if (!app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.UseRouting();
+
+if(windowsPostgreSql is not null)
+{
+    app.UseAuthentication();
+}
 
 app.UseAuthorization();
 

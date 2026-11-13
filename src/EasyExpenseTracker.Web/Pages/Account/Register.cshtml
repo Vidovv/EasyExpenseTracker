@@ -1,0 +1,36 @@
+@page
+@model EasyExpenseTracker.Web.Pages.Account.RegisterModel
+@{
+    ViewData["Title"] = "Rejestracja";
+}
+
+<h1>Załóż konto</h1>
+
+@if (Model.StatusMessage is not null)
+{
+    <p role="status">@Model.StatusMessage</p>
+}
+
+<form method="post" asp-antiforgery="true">
+    <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+    <div class="mb-3">
+        <label asp-for="Input.Email" class="form-label">Adres e-mail</label>
+        <input asp-for="Input.Email" type="email" autocomplete="email" class="form-control" />
+        <span asp-validation-for="Input.Email" class="text-danger"></span>
+    </div>
+
+    <div class="mb-3">
+        <label asp-for="Input.Password" class="form-label">Hasło</label>
+        <input asp-for="Input.Password" id="Input_Password" type="password"
+               autocomplete="new-password" class="form-control" />
+        <span asp-validation-for="Input.Password" class="text-danger d-block"></span>
+        <button type="button" class="btn btn-sm btn-outline-secondary mt-2"
+                data-password-toggle aria-controls="Input_Password">
+            Pokaż hasło
+        </button>
+    </div>
+
+    <button type="submit" class="btn btn-primary">Utwórz konto</button>
+
+</form>

@@ -1,0 +1,67 @@
+version: "3.8"
+
+services:
+  db:
+    image: docker.io/library/postgres:18@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: easy_expense_tracker
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+      POSTGRES_INITDB_ARGS: "--auth-local=peer --auth-host=scram-sha-256"
+    command:
+      - postgres
+      - -c
+      - "listen_addresses=*"
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/eet-db.crt
+      - -c
+      - ssl_key_file=/run/secrets/postgres_tls_key
+      - -c
+      - hba_file=/etc/eet-pg_hba.conf
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    networks:
+      - backend
+      - local_access
+    secrets:
+      - source: eet_pg_admin_password_v1
+        target: postgres_admin_password
+        uid: "999"
+        gid: "999"
+        mode: 0400
+      - source: eet_pg_tls_key_v1
+        target: postgres_tls_key
+        uid: "999"
+        gid: "999"
+        mode: 0400
+    configs:
+      - source: eet_pg_tls_cert_v1
+        target: /etc/eet-db.crt
+      - source: pg_hba_v1
+        target: /etc/eet-pg_hba.conf
+
+volumes:
+  postgres_data: {}
+
+networks:
+  backend:
+    driver: overlay
+    internal: true
+  local_access:
+    driver: overlay
+    internal: true
+    attachable: true
+
+secrets:
+  eet_pg_admin_password_v1:
+    external: true
+  eet_pg_tls_key_v1:
+    external: true
+
+configs:
+  eet_pg_tls_cert_v1:
+    external: true
+  pg_hba_v1:
+    file: ./pg_hba.conf

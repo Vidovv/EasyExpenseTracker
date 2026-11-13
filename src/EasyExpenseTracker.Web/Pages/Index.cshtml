@@ -1,7 +1,17 @@
-﻿@page
+@page
 @model IndexModel
 @{
     ViewData["Title"] = "Home page";
+}
+
+@if(User.Identity?.IsAuthenticated == true)
+{
+    <p role="status">Jesteś zalogowany</p>
+
+    <form method="post" asp-page="/Index" asp-page-handler="Logout" asp-antiforgery="true">
+        <button type="submit" class="btn btn-outline-secondary">Wyloguj się</button>   
+    </form>
+    
 }
 
 <div class="text-center">
