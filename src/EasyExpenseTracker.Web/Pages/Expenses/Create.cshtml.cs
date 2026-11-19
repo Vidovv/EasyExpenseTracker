@@ -39,14 +39,9 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
             if(!ModelState.IsValid || Input.OccurredOn is not DateOnly occuredOn)
                 return Page();
 
-            var amountText = Input.Amount.Trim().Replace(',', '.');
-            if(!decimal.TryParse(amountText, NumberStyles.AllowDecimalPoint,
-                CultureInfo.InvariantCulture, out decimal amount)
-                || amount <= 0
-                || amount > 9_999_999_999m
-                || decimal.Round(amount, 2) != amount)
+            if(!Input.TryGetAmount(out var amount))
             {
-                ModelState.AddModelError("Input.Amount", "Podaj dodatnią kwotę z dokładnością do groszy.");
+                ModelState.AddModelError("Input.Amount", "Niepoprawna kwota wydatku.");
                 return Page();
             }
 
@@ -63,17 +58,6 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
 
             StatusMessage = "Wydatek został zapisany.";
             return RedirectToPage();
-        }
-        public sealed class  ExpenseInput
-        {
-            [Required]
-            public DateOnly? OccurredOn { get; set; }
-            
-            [Required, StringLength(200)]
-            public string? Description { get; set; } = string.Empty;
-
-            [Required]
-            public string Amount { get; set; } = string.Empty;
         }
     }
 }

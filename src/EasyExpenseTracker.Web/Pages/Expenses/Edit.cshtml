@@ -1,0 +1,29 @@
+@page "{id:guid}"
+@model EasyExpenseTracker.Web.Pages.Expenses.EditModel
+
+<h1>Edytuj wydatek</h1>
+
+<form method="post" asp-antiforgery="true">
+    <div class="mb-3">
+        <label asp-for="Input.OccurredOn" class="form-label">Data</label>
+        <input asp-for="Input.OccurredOn" type="date" class="form-control" />
+        <span asp-validation-for="Input.OccurredOn" class="text-danger"></span>
+
+    </div>
+
+    <div class="mb-3">
+        <label asp-for="Input.Description" class="form-label">Opis</label>
+        <input asp-for="Input.Description" class="form-control" />
+        <span asp-validation-for="Input.Description" class="text-danger"></span>
+    </div>
+
+    <div class="mb-3">
+        <label asp-for="Input.Amount" class="form-label">Kwota (PLN)</label>
+        <input asp-for="Input.Amount" type="text" inputmode="decimal" class="form-control" />
+        <span asp-validation-for="Input.Amount" class="text-danger"></span>
+    </div>
+    <button type="submit" class="btn btn-primary">Zapisz wydatek</button>
+
+</form>
+
+<a asp-page="/Expenses/Index">Wróć do listy wydatków</a>
