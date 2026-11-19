@@ -29,6 +29,8 @@ namespace EasyExpenseTracker.Web.Data
 
                 expense.Property(item => item.Description).HasMaxLength(200);
                 expense.Property(item => item.Amount).HasPrecision(12, 2);
+                expense.Property(item => item.Category).HasDefaultValue(ExpenseCategory.Uncategorized);
+
 
                 expense.HasOne<ApplicationUser>()
                     .WithMany()

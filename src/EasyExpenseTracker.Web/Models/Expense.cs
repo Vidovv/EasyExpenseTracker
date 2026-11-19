@@ -7,5 +7,6 @@ namespace EasyExpenseTracker.Web.Models
         public DateOnly OccurredOn { get; set; }
         public string Description { get; set; } = string.Empty;
         public decimal Amount { get; set; }
+        public ExpenseCategory Category { get; set; }
     }
 }

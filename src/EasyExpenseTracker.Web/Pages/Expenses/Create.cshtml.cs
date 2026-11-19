@@ -50,6 +50,7 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
                 UserId = userId,
                 OccurredOn = occuredOn,
                 Description = Input.Description?.Trim() ?? string.Empty,
+                Category = Input.Category,
                 Amount = amount
             };
 

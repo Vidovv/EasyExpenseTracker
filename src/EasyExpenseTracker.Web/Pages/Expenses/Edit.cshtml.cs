@@ -50,6 +50,7 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
             {
                 OccurredOn = expense.OccurredOn,
                 Description = expense.Description,
+                Category = expense.Category,
                 Amount = expense.Amount.ToString("F2", CultureInfo.InvariantCulture)
             };
 
@@ -82,7 +83,8 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
             var updated = await ownedExpense.ExecuteUpdateAsync(setters => setters
                 .SetProperty(e => e.OccurredOn, occurredOn)
                 .SetProperty(e => e.Description, description)
-                .SetProperty(e => e.Amount, amount));
+                .SetProperty(e => e.Amount, amount)
+                .SetProperty(e => e.Category, Input.Category));
 
             return updated == 1 ? RedirectToPage("/Expenses/Index") : NotFound();
 

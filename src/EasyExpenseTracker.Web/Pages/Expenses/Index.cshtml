@@ -37,6 +37,7 @@ else if (Model.Expenses.Count > 0)
             <tr>
                 <th scope="col">Data</th>
                 <th scope="col">Opis</th>
+                <th scope="col">Kategoria</th>
                 <th scope="col">Kwota</th>
                 <th scope="col">Akcje</th>
             </tr>
@@ -47,6 +48,7 @@ else if (Model.Expenses.Count > 0)
                 <tr>
                     <td>@(expense.OccurredOn.ToString("dd.MM-yyyy"))</td>
                     <td>@(expense.Description)</td>
+                    <td>@Html.DisplayFor(_ => expense.Category)</td>
                     <td>@(expense.Amount.ToString("F2", CultureInfo.GetCultureInfo("pl-PL")))zł</td>
                     <td>
                         <a asp-page="/Expenses/Edit" asp-route-id="@expense.Id">Edytuj</a>

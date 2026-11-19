@@ -1,3 +1,5 @@
+using EasyExpenseTracker.Web.Models;
+
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 
@@ -13,6 +15,7 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
 
         [Required]
         public string Amount { get; set; } = string.Empty;
+        public ExpenseCategory Category { get; set; }
         public bool TryGetAmount(out decimal amount)
         {
             var text = Amount?.Trim().Replace(',', '.');

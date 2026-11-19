@@ -1,6 +1,8 @@
 @page "{id:guid}"
 @model EasyExpenseTracker.Web.Pages.Expenses.EditModel
 
+@using EasyExpenseTracker.Web.Models
+
 <h1>Edytuj wydatek</h1>
 
 <form method="post" asp-antiforgery="true">
@@ -22,6 +24,15 @@
         <input asp-for="Input.Amount" type="text" inputmode="decimal" class="form-control" />
         <span asp-validation-for="Input.Amount" class="text-danger"></span>
     </div>
+
+    <div class="mb-3">
+        <label asp-for="Input.Category" class="form-label">Kategoria</label>
+        <select asp-for="Input.Category"
+                asp-items="Html.GetEnumSelectList<ExpenseCategory>()"
+                class="form-select"></select>
+        <span asp-validation-for="Input.Category" class="text-danger"></span>
+    </div>
+
     <button type="submit" class="btn btn-primary">Zapisz wydatek</button>
 
 </form>
