@@ -2,4 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/EasyExpenseTracker.Web/EasyExpenseTracker.Web.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/EasyExpenseTracker.UnitTests/EasyExpenseTracker.UnitTests.csproj" />
+  </Folder>
 </Solution>
