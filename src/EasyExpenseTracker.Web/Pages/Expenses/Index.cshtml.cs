@@ -24,6 +24,14 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
 
         public IReadOnlyList<Expense> Expenses { get; set; } = [];
 
+        [BindProperty(SupportsGet = true)]
+        public DateOnly? From { get; set; }
+
+        [BindProperty(SupportsGet = true)]
+        public DateOnly? To { get; set; }
+
+        public decimal Total => Expenses.Sum(expense => expense.Amount);
+
         public async Task<IActionResult> OnGetAsync()
         {
             if(!Guid.TryParse(_users.GetUserId(User), out var userId))
@@ -31,11 +39,29 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
                 return Challenge();
             }
 
-            Expenses = await _db.Expenses
-                   .AsNoTracking()
-                   .Where(expense => expense.UserId == userId)
-                   .OrderByDescending(expense => expense.OccurredOn)
-                   .ToListAsync();
+            if (From is DateOnly start && To is DateOnly end && start > end)
+            {
+                ModelState.AddModelError(nameof(To), "Data końcowa musi być równa dacie początkowej lub późniejsza.");
+            }
+
+            if (!ModelState.IsValid)
+            {
+                return Page();
+            }
+
+            var query = _db.Expenses
+                .AsNoTracking()
+                .Where(expense => expense.UserId == userId);
+
+            if (From is DateOnly fromDate)
+                query = query.Where(expense => expense.OccurredOn >= fromDate);
+
+            if (To is DateOnly toDate)
+                query = query.Where(expense => expense.OccurredOn <= toDate);
+
+            Expenses = await query
+                .OrderByDescending(expense => expense.OccurredOn)
+                .ToListAsync();
 
             return Page();
         }

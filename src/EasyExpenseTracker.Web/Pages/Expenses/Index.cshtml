@@ -8,12 +8,30 @@
 <h1>Moje wydatki</h1>
 <a asp-page="/Expenses/Create" class="btn btn-primary mb-3">Dodaj wydatek</a>
 
-@if(Model.Expenses.Count == 0)
+<form method="get" asp-page="/Expenses/Index" class="mb-3">
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+        <div>
+            <label asp-for="From" class="form-label">Od</label>
+            <input asp-for="From" type="date" class="form-control" />
+        </div>
+        <div>
+            <label asp-for="To" class="form-label">Do</label>
+            <input asp-for="To" type="date" class="form-control" />
+        </div>
+        <button type="submit" class="btn btn-primary">Filtruj</button>
+        <a asp-page="/Expenses/Index" class="btn btn-outline-secondary">Wyczyść</a>
+    </div>
+    <div asp-validation-summary="All" class="text-danger"></div>
+</form>
+
+@if (ViewData.ModelState.IsValid && Model.Expenses.Count == 0)
 {
     <p>Brak wydatków do wyświetlenia.</p>
 }
-else
+else if (Model.Expenses.Count > 0)
 {
+    <p><strong>Razem:</strong> @(Model.Total.ToString("F2", CultureInfo.GetCultureInfo("pl-PL"))) zł</p>
+
     <table class="table">
         <thead>
             <tr>
