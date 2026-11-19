@@ -32,6 +32,7 @@ else
                     <td>@(expense.Amount.ToString("F2", CultureInfo.GetCultureInfo("pl-PL")))zł</td>
                     <td>
                         <a asp-page="/Expenses/Edit" asp-route-id="@expense.Id">Edytuj</a>
+                        <a asp-page="/Expenses/Delete" asp-route-id="@expense.Id">Usuń</a>
                     </td>
                 </tr>
             }

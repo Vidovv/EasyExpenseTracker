@@ -1,0 +1,14 @@
+@page "{id:guid}"
+@model EasyExpenseTracker.Web.Pages.Expenses.DeleteModel
+
+<h1>Usuń wydatek</h1>
+
+@if(Model.Expense is { } expense)
+{
+    <p>Czy chcesz usunąć wydatek "@expense.Description"?</p>
+
+    <form method="post" asp-page="/Expenses/Delete" asp-route-id="@expense.Id" asp-antiforgery="true">
+        <button type="submit" class="btn btn-danger">Usuń wydatek</button>
+        <a asp-page="/Expenses/Index" class="btn btn-outline-secondary">Anuluj</a>
+    </form>
+}
