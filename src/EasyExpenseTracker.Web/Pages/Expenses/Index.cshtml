@@ -3,6 +3,10 @@
 @using System.Globalization
 @{
     ViewData["Title"] = "Moje wydatki";
+
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    var firstDay = new DateOnly(today.Year, today.Month, 1);
+    var lastDay = firstDay.AddMonths(1).AddDays(-1);
 }
 
 @using EasyExpenseTracker.Web.Models
@@ -34,6 +38,12 @@
         <button type="submit" class="btn btn-primary">Filtruj</button>
 
         <a asp-page="/Expenses/Index" class="btn btn-outline-secondary">Wyczyść</a>
+
+        <a asp-page="/Expenses/Index"
+           asp-route-from="@(firstDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))"
+           asp-route-to="@(lastDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))"
+           asp-route-category="@Model.Category"
+           class="btn btn-outline-secondary">Ten miesiąc</a>
     </div>
     <div asp-validation-summary="All" class="text-danger"></div>
 </form>
@@ -45,6 +55,17 @@
 else if (Model.Expenses.Count > 0)
 {
     <p><strong>Razem:</strong> @(Model.Total.ToString("F2", CultureInfo.GetCultureInfo("pl-PL"))) zł</p>
+
+    <h2 class="h5">Wydatki według kategorii</h2>
+    <ul>
+        @foreach (var row in Model.TotalsByCategory)
+        {
+            <li>
+                @Html.DisplayFor(_ => row.Category) —
+                @(row.Amount.ToString("F2", CultureInfo.GetCultureInfo("pl-PL"))) zł
+            </li>
+        }
+    </ul>
 
     <table class="table">
         <thead>
