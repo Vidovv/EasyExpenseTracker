@@ -1,0 +1,458 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using EasyExpenseTracker.Web;
+using EasyExpenseTracker.Web.Models;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
+
+namespace EasyExpenseTracker.IntegrationTests;
+
+public sealed class ApplicationHttpTests : IAsyncLifetime
+{
+    private const string RegisterPath = "/Account/Register";
+    private const string LoginPath = "/Account/Login";
+    private const string ExpensesPath = "/Expenses";
+    private const string CreateExpensePath = "/Expenses/Create";
+    private const string LogoutPath = "/?handler=Logout";
+    private const string AntiforgeryField = "__RequestVerificationToken";
+    private const string Email = "wlasciciel@example.test";
+    private const string LoginFailure = "Nie udało się zalogować. Sprawdź wpisane dane";
+
+    private readonly PostgreSqlTestDatabase _database = new();
+    private readonly CapturedLogs _logs = new();
+    private readonly TestClock _clock = new();
+    private WebApplication? _app;
+
+    public async Task InitializeAsync()
+    {
+        await _database.StartAsync();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            ApplicationName = typeof(ApplicationSetup).Assembly.GetName().Name,
+            ContentRootPath = AppContext.BaseDirectory,
+            EnvironmentName = "Testing"
+        });
+
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(_logs);
+        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        ApplicationSetup.AddServices(builder.Services, _database.DataSource);
+        builder.Services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme,
+            options => options.TimeProvider = _clock);
+
+        _app = builder.Build();
+        ApplicationSetup.ConfigurePipeline(_app, identityEnabled: true);
+        await _app.StartAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        try
+        {
+            if (_app is not null)
+            {
+                await _app.DisposeAsync();
+            }
+        }
+        finally
+        {
+            await _database.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Account_RegistersSignsInWithSecureCookieAndSignsOut()
+    {
+        using var client = CreateClient();
+        var password = NewPassword();
+        await RegisterAsync(client, password);
+
+        await using var db = _database.CreateContext();
+        var user = await db.Users.SingleAsync();
+        Assert.Equal(Email, user.Email);
+        Assert.False(string.IsNullOrEmpty(user.PasswordHash));
+        Assert.False(string.Equals(password, user.PasswordHash, StringComparison.Ordinal));
+
+        using var signIn = await SubmitAsync(client, LoginPath, AccountFields(Email, password));
+        Assert.Equal(HttpStatusCode.Redirect, signIn.StatusCode);
+        var authCookie = Assert.Single(signIn.Headers.GetValues("Set-Cookie")
+            .Select(header => SetCookieHeaderValue.Parse(header)),
+            cookie => cookie.Name == $".AspNetCore.{IdentityConstants.ApplicationScheme}");
+        Assert.True(authCookie.HttpOnly);
+        Assert.True(authCookie.Secure);
+        Assert.Equal(SameSiteMode.Lax, authCookie.SameSite);
+        Assert.Null(authCookie.Expires);
+
+        using var authenticated = await client.GetAsync(ExpensesPath);
+        Assert.Equal(HttpStatusCode.OK, authenticated.StatusCode);
+
+        using var signOut = await SubmitAsync(client, LogoutPath, [], formPath: "/");
+        Assert.Equal(HttpStatusCode.Redirect, signOut.StatusCode);
+
+        using var signedOut = await client.GetAsync(ExpensesPath);
+        AssertRedirectsToLogin(signedOut);
+    }
+
+    [Fact]
+    public async Task Registration_RejectsShortPasswordsAndDuplicateAddresses()
+    {
+        using var client = CreateClient();
+        using var shortPassword = await SubmitAsync(client, RegisterPath, AccountFields(Email, NewPassword()[..14]));
+        Assert.Equal(HttpStatusCode.OK, shortPassword.StatusCode);
+
+        await using var db = _database.CreateContext();
+        Assert.False(await db.Users.AnyAsync());
+
+        var password = NewPassword();
+        await RegisterAsync(client, password);
+        using var duplicate = await SubmitAsync(client, RegisterPath, AccountFields(Email.ToUpperInvariant(), NewPassword()));
+        Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
+        Assert.Equal(Email, (await db.Users.SingleAsync()).Email);
+    }
+
+    [Fact]
+    public async Task ExpiredSession_RequiresSignInAgain()
+    {
+        using var client = CreateClient();
+        await RegisterAndSignInAsync(client);
+        using var signedIn = await client.GetAsync(ExpensesPath);
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+
+        var options = _app!.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(IdentityConstants.ApplicationScheme);
+        _clock.UtcNow += options.ExpireTimeSpan + TimeSpan.FromSeconds(1);
+
+        using var expired = await client.GetAsync(ExpensesPath);
+        AssertRedirectsToLogin(expired);
+    }
+
+    [Fact]
+    public async Task ProtectedExpensePages_RequireSignIn()
+    {
+        using var client = CreateClient();
+        var expenseId = Guid.NewGuid();
+        foreach (var path in new[] { ExpensesPath, CreateExpensePath, $"/Expenses/Edit/{expenseId}", $"/Expenses/Delete/{expenseId}" })
+        {
+            using var response = await client.GetAsync(path);
+            AssertRedirectsToLogin(response);
+        }
+    }
+
+    [Fact]
+    public async Task Login_ReturnsGenericErrorAndEnforcesLockout()
+    {
+        using var client = CreateClient();
+        var password = NewPassword();
+        await RegisterAsync(client, password);
+
+        var identityOptions = _app!.Services.GetRequiredService<IOptions<IdentityOptions>>().Value;
+        await using (var db = _database.CreateContext())
+        {
+            var user = await db.Users.SingleAsync();
+            Assert.True(user.LockoutEnabled);
+            user.AccessFailedCount = identityOptions.Lockout.MaxFailedAccessAttempts - 1;
+            await db.SaveChangesAsync();
+        }
+
+        using var unknown = await SubmitAsync(client, LoginPath, AccountFields("nieznany@example.test", password));
+        Assert.Equal(HttpStatusCode.OK, unknown.StatusCode);
+        Assert.Contains(LoginFailure, await ReadHtmlAsync(unknown));
+
+        using var invalid = await SubmitAsync(client, LoginPath, AccountFields(Email, NewPassword()));
+        Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
+        Assert.Contains(LoginFailure, await ReadHtmlAsync(invalid));
+
+        using var locked = await SubmitAsync(client, LoginPath, AccountFields(Email, password));
+        Assert.Equal(HttpStatusCode.OK, locked.StatusCode);
+        Assert.Contains(LoginFailure, await ReadHtmlAsync(locked));
+
+        await using var readDb = _database.CreateContext();
+        var lockedUser = await readDb.Users.SingleAsync();
+        Assert.True(lockedUser.LockoutEnd > DateTimeOffset.UtcNow);
+
+        using var protectedPage = await client.GetAsync(ExpensesPath);
+        AssertRedirectsToLogin(protectedPage);
+    }
+
+    [Fact]
+    public async Task AccountForms_RequireAntiforgeryToken()
+    {
+        using var client = CreateClient();
+        var password = NewPassword();
+        await RegisterAsync(client, password);
+
+        using var register = await SubmitAsync(client, RegisterPath, AccountFields("drugie@example.test", password), includeToken: false);
+        Assert.Equal(HttpStatusCode.BadRequest, register.StatusCode);
+
+        using var login = await SubmitAsync(client, LoginPath, AccountFields(Email, password), includeToken: false);
+        Assert.Equal(HttpStatusCode.BadRequest, login.StatusCode);
+
+        await using var db = _database.CreateContext();
+        Assert.Equal(Email, (await db.Users.SingleAsync()).Email);
+        using var protectedPage = await client.GetAsync(ExpensesPath);
+        AssertRedirectsToLogin(protectedPage);
+    }
+
+    [Fact]
+    public async Task AuthenticatedForms_RequireAntiforgeryToken()
+    {
+        using var client = CreateClient();
+        await RegisterAndSignInAsync(client);
+        await CreateExpenseAsync(client, "Wydatek testowy", "10,00", "2026-11-12", ExpenseCategory.Food);
+
+        await using var db = _database.CreateContext();
+        var expense = await db.Expenses.AsNoTracking().SingleAsync();
+        var fields = ExpenseFields("Zmiana", "20,00", "2026-11-12", ExpenseCategory.Food);
+
+        using var create = await SubmitAsync(client, CreateExpensePath, fields, includeToken: false);
+        Assert.Equal(HttpStatusCode.BadRequest, create.StatusCode);
+
+        using var edit = await SubmitAsync(client, $"/Expenses/Edit/{expense.Id}", fields, includeToken: false);
+        Assert.Equal(HttpStatusCode.BadRequest, edit.StatusCode);
+
+        using var delete = await SubmitAsync(client, $"/Expenses/Delete/{expense.Id}", [], includeToken: false);
+        Assert.Equal(HttpStatusCode.BadRequest, delete.StatusCode);
+
+        using var logout = await SubmitAsync(client, LogoutPath, [], includeToken: false);
+        Assert.Equal(HttpStatusCode.BadRequest, logout.StatusCode);
+
+        var saved = await db.Expenses.AsNoTracking().SingleAsync();
+        Assert.Equal(expense.Id, saved.Id);
+        Assert.Equal("Wydatek testowy", saved.Description);
+        Assert.Equal(10m, saved.Amount);
+
+        using var authenticated = await client.GetAsync(ExpensesPath);
+        Assert.Equal(HttpStatusCode.OK, authenticated.StatusCode);
+    }
+
+    [Fact]
+    public async Task Expenses_OwnerCanCreateFilterEditAndDelete()
+    {
+        using var client = CreateClient();
+        await RegisterAndSignInAsync(client);
+        var missingDate = ExpenseFields("Brak daty", "12,50", "", ExpenseCategory.Food);
+        using var invalidCreate = await SubmitAsync(client, CreateExpensePath, missingDate);
+        Assert.Equal(HttpStatusCode.OK, invalidCreate.StatusCode);
+
+        await using var db = _database.CreateContext();
+        Assert.False(await db.Expenses.AnyAsync());
+
+        const string formattedDescription = "<b>Kawa & herbata</b>";
+        await CreateExpenseAsync(client, formattedDescription, "12,50", "2026-11-01", ExpenseCategory.Food);
+        await CreateExpenseAsync(client, "Koniec miesiąca", "2,00", "2026-11-30", ExpenseCategory.Food);
+        await CreateExpenseAsync(client, "Inna kategoria", "20,00", "2026-11-30", ExpenseCategory.Transport);
+        await CreateExpenseAsync(client, "Inny miesiąc", "7,00", "2026-12-01", ExpenseCategory.Food);
+
+        using var filtered = await client.GetAsync($"{ExpensesPath}?From=2026-11-01&To=2026-11-30&Category={ExpenseCategory.Food}");
+        Assert.Equal(HttpStatusCode.OK, filtered.StatusCode);
+        var rawHtml = await filtered.Content.ReadAsStringAsync();
+        Assert.Contains(WebUtility.HtmlEncode(formattedDescription), rawHtml);
+        Assert.DoesNotContain(formattedDescription, rawHtml);
+        var html = WebUtility.HtmlDecode(rawHtml);
+        Assert.Contains("Koniec miesiąca", html);
+        Assert.Contains("14,50 zł", html);
+        Assert.DoesNotContain("Inna kategoria", html);
+        Assert.DoesNotContain("Inny miesiąc", html);
+
+        using var reversed = await client.GetAsync($"{ExpensesPath}?From=2026-11-30&To=2026-11-01");
+        Assert.Equal(HttpStatusCode.OK, reversed.StatusCode);
+        Assert.Contains("Data końcowa musi być równa dacie początkowej lub późniejsza.", await ReadHtmlAsync(reversed));
+
+        var expense = await db.Expenses.AsNoTracking().SingleAsync(item => item.Description == formattedDescription);
+        var editPath = $"/Expenses/Edit/{expense.Id}";
+        using var invalidEdit = await SubmitAsync(client, editPath, ExpenseFields("Zmieniony opis", "12,345", "2026-11-01", ExpenseCategory.Food));
+        Assert.Equal(HttpStatusCode.OK, invalidEdit.StatusCode);
+        Assert.Contains("Podaj kwotę z dokładnością do groszy.", await ReadHtmlAsync(invalidEdit));
+        Assert.Equal(12.50m, await db.Expenses.Where(item => item.Id == expense.Id).Select(item => item.Amount).SingleAsync());
+
+        using var validEdit = await SubmitAsync(client, editPath, ExpenseFields("Zmieniony opis", "15,25", "2026-11-02", ExpenseCategory.Other));
+        Assert.Equal(HttpStatusCode.Redirect, validEdit.StatusCode);
+        var edited = await db.Expenses.AsNoTracking().SingleAsync(item => item.Id == expense.Id);
+        Assert.Equal(expense.UserId, edited.UserId);
+        Assert.Equal(new DateOnly(2026, 11, 2), edited.OccurredOn);
+        Assert.Equal("Zmieniony opis", edited.Description);
+        Assert.Equal(15.25m, edited.Amount);
+        Assert.Equal(ExpenseCategory.Other, edited.Category);
+
+        var deletePath = $"/Expenses/Delete/{expense.Id}";
+        using var confirmation = await client.GetAsync(deletePath);
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+        Assert.True(await db.Expenses.AnyAsync(item => item.Id == expense.Id));
+
+        using var deleted = await SubmitAsync(client, deletePath, []);
+        Assert.Equal(HttpStatusCode.Redirect, deleted.StatusCode);
+        Assert.False(await db.Expenses.AnyAsync(item => item.Id == expense.Id));
+    }
+
+    [Fact]
+    public async Task ApplicationLogs_OmitAccountAndExpenseFormValues()
+    {
+        using var client = CreateClient();
+        var password = NewPassword();
+        var wrongPassword = NewPassword();
+        const string description = "Znacznik prywatności wydatku";
+
+        await RegisterAsync(client, password);
+        using var invalid = await SubmitAsync(client, LoginPath, AccountFields(Email, wrongPassword));
+        Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
+        using var valid = await SubmitAsync(client, LoginPath, AccountFields(Email, password));
+        Assert.Equal(HttpStatusCode.Redirect, valid.StatusCode);
+        await CreateExpenseAsync(client, description, "10,00", "2026-11-12", ExpenseCategory.Food);
+
+        Assert.True(_logs.Categories.Any(category => category == "Microsoft.EntityFrameworkCore.Database.Command"),
+            "The log check should capture database command messages.");
+        Assert.False(_logs.Contains(Email), "The email address appeared in the application logs.");
+        Assert.False(_logs.Contains(password), "The account password appeared in the application logs.");
+        Assert.False(_logs.Contains(wrongPassword), "The rejected password appeared in the application logs.");
+        Assert.False(_logs.Contains(description), "The expense description appeared in the application logs.");
+    }
+
+    private HttpClient CreateClient() =>
+        new(new CookieHandler { InnerHandler = _app!.GetTestServer().CreateHandler() })
+        {
+            BaseAddress = new Uri("https://localhost")
+        };
+
+    private static void AssertRedirectsToLogin(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var target = new Uri(response.RequestMessage!.RequestUri!, response.Headers.Location!);
+        Assert.Equal(LoginPath, target.AbsolutePath);
+    }
+
+    private static string NewPassword() => RandomNumberGenerator.GetHexString(32);
+
+    private static Dictionary<string, string> AccountFields(string email, string password) => new()
+    {
+        ["Input.Email"] = email,
+        ["Input.Password"] = password
+    };
+
+    private static Dictionary<string, string> ExpenseFields(string description, string amount, string date, ExpenseCategory category) => new()
+    {
+        ["Input.Description"] = description,
+        ["Input.Amount"] = amount,
+        ["Input.OccurredOn"] = date,
+        ["Input.Category"] = category.ToString()
+    };
+
+    private static async Task RegisterAsync(HttpClient client, string password)
+    {
+        using var response = await SubmitAsync(client, RegisterPath, AccountFields(Email, password));
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+    }
+
+    private static async Task RegisterAndSignInAsync(HttpClient client)
+    {
+        var password = NewPassword();
+        await RegisterAsync(client, password);
+        using var response = await SubmitAsync(client, LoginPath, AccountFields(Email, password));
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+    }
+
+    private static async Task CreateExpenseAsync(HttpClient client, string description, string amount, string date, ExpenseCategory category)
+    {
+        using var response = await SubmitAsync(client, CreateExpensePath, ExpenseFields(description, amount, date, category));
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+    }
+
+    private static async Task<HttpResponseMessage> SubmitAsync(
+        HttpClient client, string path, Dictionary<string, string> fields, string? formPath = null, bool includeToken = true)
+    {
+        if (includeToken)
+        {
+            using var form = await client.GetAsync(formPath ?? path);
+            Assert.Equal(HttpStatusCode.OK, form.StatusCode);
+            var html = await form.Content.ReadAsStringAsync();
+            var match = Regex.Match(html, """<input\b[^>]*\bname="__RequestVerificationToken"[^>]*\bvalue="([^"]+)"[^>]*>""");
+            Assert.True(match.Success, "The test form should contain an antiforgery token.");
+            fields = new Dictionary<string, string>(fields)
+            {
+                [AntiforgeryField] = WebUtility.HtmlDecode(match.Groups[1].Value)
+            };
+        }
+
+        using var body = new FormUrlEncodedContent(fields);
+        return await client.PostAsync(path, body);
+    }
+
+    private static async Task<string> ReadHtmlAsync(HttpResponseMessage response) =>
+        WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => UtcNow;
+    }
+
+    private sealed class CookieHandler : DelegatingHandler
+    {
+        private readonly CookieContainer _cookies = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            var cookieHeader = _cookies.GetCookieHeader(uri);
+            if (cookieHeader.Length > 0)
+            {
+                request.Headers.TryAddWithoutValidation("Cookie", cookieHeader);
+            }
+
+            var response = await base.SendAsync(request, cancellationToken);
+            if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
+            {
+                foreach (var cookie in cookies)
+                {
+                    _cookies.SetCookies(uri, cookie);
+                }
+            }
+
+            return response;
+        }
+    }
+
+    private sealed class CapturedLogs : ILoggerProvider
+    {
+        private readonly ConcurrentQueue<(string Category, string Message)> _entries = new();
+
+        public IEnumerable<string> Categories => _entries.Select(entry => entry.Category);
+
+        public bool Contains(string value) =>
+            _entries.Any(entry => entry.Message.Contains(value, StringComparison.OrdinalIgnoreCase));
+
+        public ILogger CreateLogger(string categoryName) => new CapturedLogger(categoryName, _entries);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class CapturedLogger(
+            string category,
+            ConcurrentQueue<(string Category, string Message)> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                var message = formatter(state, exception);
+                entries.Enqueue((category, exception is null ? message : $"{message}{Environment.NewLine}{exception}"));
+            }
+        }
+    }
+}
