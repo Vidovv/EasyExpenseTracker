@@ -33,13 +33,15 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
         [BindProperty(SupportsGet = true)]
         public ExpenseCategory? Category { get; set; }
 
-        public decimal Total => Expenses.Sum(expense => expense.Amount);
-        public sealed record CategoryTotal(ExpenseCategory Category, decimal Amount);
+        public ExpenseSummary Summary => new(Expenses);
 
-        public IEnumerable<CategoryTotal> TotalsByCategory => Expenses
-            .GroupBy(expense => expense.Category)
-            .Select(group => new CategoryTotal(group.Key, group.Sum(expense => expense.Amount)))
-            .OrderByDescending(row => row.Amount);
+        public static (DateOnly FirstDay, DateOnly LastDay) GetMonthBounds(DateOnly date)
+        {
+            int daysInMonth = DateTime.DaysInMonth(date.Year, date.Month);
+            return (
+                new DateOnly(date.Year, date.Month, 1),
+                new DateOnly(date.Year, date.Month, daysInMonth));
+        }
 
         public async Task<IActionResult> OnGetAsync()
         {

@@ -5,11 +5,12 @@
     ViewData["Title"] = "Moje wydatki";
 
     var today = DateOnly.FromDateTime(DateTime.Today);
-    var firstDay = new DateOnly(today.Year, today.Month, 1);
-    var lastDay = firstDay.AddMonths(1).AddDays(-1);
+    var (firstDay, lastDay) = IndexModel.GetMonthBounds(today);
+    var summary = Model.Summary;
 }
 
 @using EasyExpenseTracker.Web.Models
+@using EasyExpenseTracker.Web.Pages.Expenses
 
 <h1>Moje wydatki</h1>
 <a asp-page="/Expenses/Create" class="btn btn-primary mb-3">Dodaj wydatek</a>
@@ -54,11 +55,11 @@
 }
 else if (Model.Expenses.Count > 0)
 {
-    <p><strong>Razem:</strong> @(Model.Total.ToString("F2", CultureInfo.GetCultureInfo("pl-PL"))) zł</p>
+    <p><strong>Razem:</strong> @(summary.Total.ToString("F2", CultureInfo.GetCultureInfo("pl-PL"))) zł</p>
 
     <h2 class="h5">Wydatki według kategorii</h2>
     <ul>
-        @foreach (var row in Model.TotalsByCategory)
+        @foreach (var row in summary.TotalsByCategory)
         {
             <li>
                 @Html.DisplayFor(_ => row.Category) —
