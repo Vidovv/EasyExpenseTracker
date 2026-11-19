@@ -30,6 +30,9 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
         [BindProperty(SupportsGet = true)]
         public DateOnly? To { get; set; }
 
+        [BindProperty(SupportsGet = true)]
+        public ExpenseCategory? Category { get; set; }
+
         public decimal Total => Expenses.Sum(expense => expense.Amount);
 
         public async Task<IActionResult> OnGetAsync()
@@ -58,6 +61,11 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
 
             if (To is DateOnly toDate)
                 query = query.Where(expense => expense.OccurredOn <= toDate);
+
+            if (Category is ExpenseCategory category)
+            {
+                query = query.Where(expense => expense.Category == category);
+            }
 
             Expenses = await query
                 .OrderByDescending(expense => expense.OccurredOn)
