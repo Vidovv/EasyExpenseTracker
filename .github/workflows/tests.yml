@@ -11,7 +11,19 @@ permissions:
 
 jobs:
   test:
-    runs-on: windows-2025
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Testy jednostkowe
+            os: windows-2025
+            project: tests/EasyExpenseTracker.UnitTests/EasyExpenseTracker.UnitTests.csproj
+          - name: Testy integracyjne
+            os: ubuntu-24.04
+            project: tests/EasyExpenseTracker.IntegrationTests/EasyExpenseTracker.IntegrationTests.csproj
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,4 +33,4 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - run: dotnet test EasyExpenseTracker.slnx --configuration Release
+      - run: dotnet test "${{ matrix.project }}" --configuration Release
