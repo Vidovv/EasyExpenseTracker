@@ -12,3 +12,9 @@ GRANT UPDATE ("OccurredOn", "Description", "Amount", "Category")
 GRANT SELECT ON TABLE eet."AspNetRoles", eet."Expenses" TO eet_reader;
 GRANT SELECT ("Id", "UserName", "EmailConfirmed")
     ON TABLE eet."AspNetUsers" TO eet_reader;
+GRANT INSERT ON TABLE eet."BankTransactions" TO eet_app;
+GRANT SELECT ("UserId", "ImportFileHash")
+    ON TABLE eet."BankTransactions" TO eet_app;
+
+GRANT SELECT ("OccuredOn", "Amount", "Currency")
+    ON TABLE eet."BankTransactions" TO eet_reader;

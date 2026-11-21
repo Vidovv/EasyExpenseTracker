@@ -1,10 +1,20 @@
 using System.Text;
+using System.Security.Cryptography;
 
 using EasyExpenseTracker.Web.Import;
+using EasyExpenseTracker.Web.Data;
+using EasyExpenseTracker.Web.Identity;
+using EasyExpenseTracker.Web.Models;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
+
+using Npgsql;
 
 namespace EasyExpenseTracker.Web.Pages.Expenses
 {
@@ -18,6 +28,28 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
     {
         private const int MaxCsvBytes = 1024 * 1024;
 
+        private readonly ApplicationDbContext _db;
+        private readonly UserManager<ApplicationUser> _users;
+        private readonly IMemoryCache _previews;
+
+        public ImportModel(
+            ApplicationDbContext db,
+            UserManager<ApplicationUser> users,
+            [FromKeyedServices("bank-import")] IMemoryCache previews)
+        {
+            _db = db;
+            _users = users;
+            _previews = previews;
+        }
+
+        private sealed record PendingImport(
+            string FileHash, IReadOnlyList<BankOperationDraft> Rows);
+
+        public Guid PreviewId { get; private set; }
+
+        [TempData]
+        public string? StatusMessage { get; set; }
+
         [BindProperty]
         public IFormFile? CsvFile { get; set; }
 
@@ -25,7 +57,12 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
 
         public IActionResult OnPost()
         {
-            if(!ModelState.IsValid)
+            if (!Guid.TryParse(_users.GetUserId(User), out var userId))
+            {
+                return Challenge();
+            }
+                
+            if (!ModelState.IsValid)
             {
                 return Page();
             }
@@ -48,13 +85,39 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
                 return Page();
             }
 
+            string fileHash;
+            using (var hashStream = file.OpenReadStream())
+            {
+                fileHash = Convert.ToHexString(SHA256.HashData(hashStream));
+            }
+                
             using var stream = file.OpenReadStream();
             var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
             using var reader = new StreamReader(stream, utf8, detectEncodingFromByteOrderMarks: false);
 
             try
             {
-                Operations = BankCsvReader.Read(reader);
+                var rows = BankCsvReader.Read(reader);
+                if (rows.Any(row => row.Description.Contains('\0') || row.BankCategory.Contains('\0')))
+                    throw new InvalidDataException("Opis lub kategoria zawiera niedozwolony znak.");
+
+                var previewId = Guid.NewGuid();
+                var key = (userId, previewId);
+
+                _previews.Set(key, new PendingImport(fileHash, rows),
+                    new MemoryCacheEntryOptions()
+                        .SetSize(1)
+                        .SetAbsoluteExpiration(TimeSpan.FromMinutes(5)));
+
+                if (!_previews.TryGetValue(key, out _))
+                {
+                    ModelState.AddModelError(nameof(CsvFile),
+                        "Brak miejsca na kolejny podgląd. Spróbuj za kilka minut.");
+                    return Page();
+                }
+
+                PreviewId = previewId;
+                Operations = rows;
             }
             catch (InvalidDataException error)
             {
@@ -66,6 +129,61 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
             }
 
             return Page();
+        }
+        public async Task<IActionResult> OnPostSaveAsync(
+        Guid previewId, CancellationToken cancellationToken)
+        {
+            if (!Guid.TryParse(_users.GetUserId(User), out var userId))
+                return Challenge();
+
+            var key = (userId, previewId);
+            if (!ModelState.IsValid ||
+                !_previews.TryGetValue(key, out PendingImport? preview) ||
+                preview is null)
+            {
+                ModelState.AddModelError(string.Empty,
+                    "Podgląd jest niedostępny. Wybierz plik i wygeneruj go ponownie.");
+                return Page();
+            }
+
+            var alreadySaved = await _db.BankTransactions.AnyAsync(
+                item => item.UserId == userId && item.ImportFileHash == preview.FileHash,
+                cancellationToken);
+
+            if (!alreadySaved)
+            {
+                _db.BankTransactions.AddRange(preview.Rows.Select((row, index) => new BankTransaction
+                {
+                    UserId = userId,
+                    OccuredOn = row.Date,
+                    Description = row.Description,
+                    BankCategory = row.BankCategory,
+                    Amount = row.Amount,
+                    Currency = row.Currency,
+                    ImportFileHash = preview.FileHash,
+                    ImportRowNumber = index + 1
+                }));
+
+                try
+                {
+                    await _db.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateException error) when (error.InnerException is PostgresException
+                {
+                    SqlState: PostgresErrorCodes.UniqueViolation,
+                    ConstraintName: "IX_BankTransactions_UserId_ImportFileHash_ImportRowNumber"
+                })
+                {
+                    alreadySaved = true;
+                }
+            }
+
+            _previews.Remove(key);
+            StatusMessage = alreadySaved
+                ? "Ten wyciąg został już zapisany."
+                : $"Zapisano operacje: {preview.Rows.Count}.";
+
+            return RedirectToPage();
         }
     }
 }

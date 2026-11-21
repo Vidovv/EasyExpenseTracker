@@ -2,6 +2,7 @@ using EasyExpenseTracker.Web.Data;
 using EasyExpenseTracker.Web.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Npgsql;
 
 namespace EasyExpenseTracker.Web;
@@ -34,6 +35,9 @@ internal static class ApplicationSetup
                 options.LoginPath = "/Account/Login";
             });
         }
+
+        services.AddKeyedSingleton<IMemoryCache>("bank-import", (_, _) =>
+        new MemoryCache(new MemoryCacheOptions { SizeLimit = 16 }));
 
         services.AddRazorPages();
     }

@@ -8,10 +8,17 @@
 
 <h1>Importuj wyciąg</h1>
 
+@if (Model.StatusMessage is { } message)
+{
+    <p class="alert alert-info" role="status">@message</p>
+}
+
+<div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
 <form method="post" enctype="multipart/form-data" asp-antiforgery="true" class="mb-4">
     <div>
         <label asp-for="CsvFile" class="form-label">Plik CSV</label>
-        <input asp-for="CsvFile" type="file" accept=".csv" class="form-control" 
+        <input asp-for="CsvFile" type="file" accept=".csv" class="form-control"
         aria-describedby="csv-help" />
         <div id="csv-help" class="form-text">Maksymalny rozmiar pliku to 1 MiB.</div>
         <span asp-validation-for="CsvFile" class="text-danger"></span>
@@ -53,4 +60,11 @@
             </tbody>
         </table>
     </div>
+
+    <form method="post" asp-page-handler="Save" asp-antiforgery="true">
+        <input type="hidden" name="previewId" value="@Model.PreviewId" />
+        <button type="submit" class="btn btn-success">
+            Zapisz operacje (@Model.Operations.Count)
+        </button>
+    </form>
 }
