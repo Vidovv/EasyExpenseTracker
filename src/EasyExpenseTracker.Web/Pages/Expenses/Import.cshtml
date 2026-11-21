@@ -1,0 +1,56 @@
+@page
+@model EasyExpenseTracker.Web.Pages.Expenses.ImportModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Importuj wyciąg";
+    var polishCulture = CultureInfo.GetCultureInfo("pl-PL");
+}
+
+<h1>Importuj wyciąg</h1>
+
+<form method="post" enctype="multipart/form-data" asp-antiforgery="true" class="mb-4">
+    <div>
+        <label asp-for="CsvFile" class="form-label">Plik CSV</label>
+        <input asp-for="CsvFile" type="file" accept=".csv" class="form-control" 
+        aria-describedby="csv-help" />
+        <div id="csv-help" class="form-text">Maksymalny rozmiar pliku to 1 MiB.</div>
+        <span asp-validation-for="CsvFile" class="text-danger"></span>
+    </div>
+    <button type="submit" class="btn btn-primary">Pokaż podgląd</button>
+</form>
+
+@if(Model.Operations.Count > 0)
+{
+    <h2 class="h4">Podgląd operacji (@Model.Operations.Count)</h2>
+
+    @if(Model.Operations.Count > 250)
+    {
+        <p>Wyświetlono pierwsze 250 operacji.</p>
+    }
+
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Data</th>
+                    <th scope="col">Opis</th>
+                    <th scope="col">Kategoria bankowa</th>
+                    <th scope="col" class="text-end">Kwota</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach(var operation in Model.Operations.Take(250))
+                {
+                    <tr>
+                        <td>@operation.Date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)</td>
+                        <td>@operation.Description</td>
+                        <td>@operation.BankCategory</td>
+                        <td class="text-end" text-nowrap>
+                            @operation.Amount.ToString("N2", polishCulture) @operation.Currency
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
