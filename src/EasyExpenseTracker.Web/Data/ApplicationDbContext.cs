@@ -12,6 +12,7 @@ namespace EasyExpenseTracker.Web.Data
     public sealed class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>
     {
         public DbSet<Expense> Expenses => Set<Expense>();
+        public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
         public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
             : base(options)
         {
@@ -36,6 +37,25 @@ namespace EasyExpenseTracker.Web.Data
                     .WithMany()
                     .HasForeignKey(item => item.UserId)
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            builder.Entity<BankTransaction>(transaction =>
+            {
+                transaction.Property(item => item.Amount).HasPrecision(12, 2);
+                transaction.Property(item => item.Currency).HasMaxLength(3);
+                transaction.Property(item => item.ImportFileHash).HasMaxLength(64);
+
+                transaction.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(item => item.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+                transaction.HasIndex(item => new
+                {
+                    item.UserId,
+                    item.ImportFileHash,
+                    item.ImportRowNumber
+                }).IsUnique();
             });
         }
     }

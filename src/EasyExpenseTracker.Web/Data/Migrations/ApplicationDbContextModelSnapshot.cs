@@ -88,6 +88,51 @@ namespace EasyExpenseTracker.Web.Data.Migrations
                     b.ToTable("AspNetUsers", "eet");
                 });
 
+            modelBuilder.Entity("EasyExpenseTracker.Web.Models.BankTransaction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("BankCategory")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ImportFileHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("ImportRowNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("OccuredOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ImportFileHash", "ImportRowNumber")
+                        .IsUnique();
+
+                    b.ToTable("BankTransactions", "eet");
+                });
+
             modelBuilder.Entity("EasyExpenseTracker.Web.Models.Expense", b =>
                 {
                     b.Property<Guid>("Id")
@@ -252,6 +297,15 @@ namespace EasyExpenseTracker.Web.Data.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", "eet");
+                });
+
+            modelBuilder.Entity("EasyExpenseTracker.Web.Models.BankTransaction", b =>
+                {
+                    b.HasOne("EasyExpenseTracker.Web.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EasyExpenseTracker.Web.Models.Expense", b =>
