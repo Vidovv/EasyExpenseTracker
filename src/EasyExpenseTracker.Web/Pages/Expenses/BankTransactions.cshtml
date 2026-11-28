@@ -49,7 +49,7 @@ else
             <span class="mx-2">Strona @Model.PageNumber z @Model.PageCount</span>
             @if(Model.PageNumber < Model.PageCount)
             {
-                <a asp-page="./BankTransactions" asp-route="@(Model.PageNumber + 1)">Następna</a>
+                <a asp-page="./BankTransactions" asp-route-p="@(Model.PageNumber + 1)">Następna</a>
             }
         </nav>
     }
