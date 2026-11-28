@@ -1,6 +1,8 @@
 using EasyExpenseTracker.Web.Data;
 using EasyExpenseTracker.Web.Identity;
 
+using System.Globalization;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -24,6 +26,16 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
         public IReadOnlyList<TransactionRow> Transactions { get; private set; } = [];
         public int PageNumber { get; private set; }
         public int PageCount { get; private set; }
+
+        [BindProperty(SupportsGet = true)]
+        public string? Month { get; set; }
+
+        public sealed record BankTotals(decimal Credits, decimal Debits)
+        {
+            public decimal Net => Credits - Debits;
+        }
+
+        public BankTotals? MonthlyTotals { get; private set; }
         public async Task<IActionResult> OnGetAsync(int p = 1)
         {
             if(!Guid.TryParse(users.GetUserId(User), out var userId))
@@ -33,6 +45,31 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
 
             var query = db.BankTransactions.Where(item => item.UserId == userId);
             var cancellation = HttpContext.RequestAborted;
+
+            if (!string.IsNullOrEmpty(Month))
+            {
+                if (!DateOnly.TryParseExact($"{Month}-01", "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture, DateTimeStyles.None, out var firstDay))
+                {
+                    ModelState.AddModelError(nameof(Month), "Wybierz poprawny miesiąc.");
+                    return Page();
+                }
+
+                var lastDay = new DateOnly(firstDay.Year, firstDay.Month,
+                    DateTime.DaysInMonth(firstDay.Year, firstDay.Month));
+
+                query = query.Where(item =>
+                    item.OccuredOn >= firstDay && item.OccuredOn <= lastDay);
+
+                MonthlyTotals = await query
+                    .Where(item => item.Currency == "PLN")
+                    .GroupBy(_ => 1)
+                    .Select(group => new BankTotals(
+                        group.Sum(item => item.Amount > 0m ? item.Amount : 0m),
+                        group.Sum(item => item.Amount < 0m ? -item.Amount : 0m)))
+                    .FirstOrDefaultAsync(cancellation)
+                    ?? new BankTotals(0m, 0m);
+            }
 
             var count = await query.CountAsync(cancellation);
             PageCount = Math.Max(1, (int)Math.Ceiling(count / (double)PageSize));
@@ -47,7 +84,6 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
                     item.OccuredOn, item.Description, item.BankCategory,
                     item.Amount, item.Currency))
                 .ToListAsync(cancellation);
-            
             return Page();
         }
     }
