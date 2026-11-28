@@ -1,0 +1,12 @@
+@page "{id:guid}"
+@model EasyExpenseTracker.Web.Pages.Expenses.DeleteBankImportModel
+
+<h1>Usuń wyciąg</h1>
+
+<p>Liczba operacji do usunięcia z tego wyciągu: <strong>@Model.OperationCount</strong>.</p>
+
+<form method="post" asp-page="./DeleteBankImport"
+      asp-route-id="@Model.TransactionId" asp-antiforgery="true">
+    <button type="submit" class="btn btn-danger">Usuń cały wyciąg</button>
+    <a asp-page="./BankTransactions" class="btn btn-outline-secondary">Anuluj</a>
+</form>

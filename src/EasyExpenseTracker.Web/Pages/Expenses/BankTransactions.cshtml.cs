@@ -20,8 +20,8 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
         private const int PageSize = 50;
 
         public sealed record TransactionRow(
-            DateOnly Date, string Description, string BankCategory,
-            decimal Amount, string Currency);
+            Guid Id, DateOnly Date, string Description, 
+            string BankCategory, decimal Amount, string Currency);
 
         public IReadOnlyList<TransactionRow> Transactions { get; private set; } = [];
         public int PageNumber { get; private set; }
@@ -81,7 +81,7 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
                 .Skip((PageNumber - 1) * PageSize)
                 .Take(PageSize)
                 .Select(item => new TransactionRow(
-                    item.OccuredOn, item.Description, item.BankCategory,
+                    item.Id, item.OccuredOn, item.Description, item.BankCategory,
                     item.Amount, item.Currency))
                 .ToListAsync(cancellation);
             return Page();

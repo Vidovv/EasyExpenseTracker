@@ -49,6 +49,7 @@ else
                     <th scope="col">Opis</th>
                     <th scope="col">Kategoria bankowa</th>
                     <th scope="col" class="text-end">Kwota</th>
+                    <th scope="col">Akcje</th>
                 </tr>
             </thead>
             <tbody>
@@ -59,6 +60,7 @@ else
                         <td>@operation.Description</td>
                         <td>@operation.BankCategory</td>
                         <td class="text-end text-nowrap">@operation.Amount.ToString("N2", culture) @operation.Currency</td>
+                        <td><a asp-page="./DeleteBankImport" asp-route-id="@operation.Id">Usuń cały wyciąg</a></td>
                     </tr>
                 }
             </tbody>
