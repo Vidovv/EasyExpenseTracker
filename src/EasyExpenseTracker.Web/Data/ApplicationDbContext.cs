@@ -13,6 +13,9 @@ namespace EasyExpenseTracker.Web.Data
     {
         public DbSet<Expense> Expenses => Set<Expense>();
         public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
+        public DbSet<SavingsGoal> SavingsGoals => Set<SavingsGoal>();
+        public DbSet<SavingsContribution> SavingsContributions => Set<SavingsContribution>();
+
         public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
             : base(options)
         {
@@ -56,6 +59,34 @@ namespace EasyExpenseTracker.Web.Data
                     item.ImportFileHash,
                     item.ImportRowNumber
                 }).IsUnique();
+            });
+
+            builder.Entity<SavingsGoal>(goal =>
+            {
+                goal.ToTable("SavingsGoals", table =>
+                {
+                    table.HasCheckConstraint("CHK_SavingsGoals_TargetAmount_Positive", "\"TargetAmount\" > 0");
+                    table.HasCheckConstraint("CHK_SavingsGoals_TargetDate", "\"TargetDate\" >= \"CreatedOn\"");
+                });
+                goal.Property(item => item.Name).HasMaxLength(100);
+                goal.Property(item => item.TargetAmount).HasPrecision(12, 2);
+                goal.HasOne<ApplicationUser>()
+                    .WithMany()
+                    .HasForeignKey(item => item.UserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                goal.HasIndex(item => new { item.UserId, item.TargetDate });
+            });
+
+            builder.Entity<SavingsContribution>(contribution =>
+            {
+                contribution.ToTable("SavingsContributions", table =>
+                    table.HasCheckConstraint("CHK_SavingsContributions_Amount_Positive", "\"Amount\" > 0"));
+                contribution.Property(item => item.Amount).HasPrecision(12, 2);
+                contribution.HasOne(item => item.Goal)
+                    .WithMany(goal => goal.Contributions)
+                    .HasForeignKey(item => item.GoalId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                contribution.HasIndex(item => new { item.GoalId, item.OccurredOn });
             });
         }
     }

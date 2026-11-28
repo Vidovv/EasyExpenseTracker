@@ -1,7 +1,6 @@
 using EasyExpenseTracker.Web.Models;
 
 using System.ComponentModel.DataAnnotations;
-using System.Globalization;
 
 namespace EasyExpenseTracker.Web.Pages.Expenses
 {
@@ -16,16 +15,6 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
         [Required]
         public string Amount { get; set; } = string.Empty;
         public ExpenseCategory Category { get; set; }
-        public bool TryGetAmount(out decimal amount)
-        {
-            var text = Amount?.Trim().Replace(',', '.');
-            return decimal.TryParse(
-                text, NumberStyles.AllowDecimalPoint,
-                CultureInfo.InvariantCulture,
-                out amount)
-                && amount > 0
-                && amount <= 9_999_999_999.99m
-                && decimal.Round(amount, 2) == amount;
-        }
+        public bool TryGetAmount(out decimal amount) => MoneyAmount.TryParsePositive(Amount, out amount);
     }
 }

@@ -169,6 +169,68 @@ namespace EasyExpenseTracker.Web.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EasyExpenseTracker.Web.Models.SavingsContribution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<Guid>("GoalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("OccurredOn")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GoalId", "OccurredOn");
+
+                    b.ToTable("SavingsContributions", "eet", t =>
+                        {
+                            t.HasCheckConstraint("CHK_SavingsContributions_Amount_Positive", "\"Amount\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("EasyExpenseTracker.Web.Models.SavingsGoal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("CreatedOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("TargetAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateOnly>("TargetDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "TargetDate");
+
+                    b.ToTable("SavingsGoals", "eet", t =>
+                        {
+                            t.HasCheckConstraint("CHK_SavingsGoals_TargetAmount_Positive", "\"TargetAmount\" > 0");
+
+                            t.HasCheckConstraint("CHK_SavingsGoals_TargetDate", "\"TargetDate\" >= \"CreatedOn\"");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
                 {
                     b.Property<Guid>("Id")
@@ -317,6 +379,26 @@ namespace EasyExpenseTracker.Web.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EasyExpenseTracker.Web.Models.SavingsContribution", b =>
+                {
+                    b.HasOne("EasyExpenseTracker.Web.Models.SavingsGoal", "Goal")
+                        .WithMany("Contributions")
+                        .HasForeignKey("GoalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Goal");
+                });
+
+            modelBuilder.Entity("EasyExpenseTracker.Web.Models.SavingsGoal", b =>
+                {
+                    b.HasOne("EasyExpenseTracker.Web.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
@@ -366,6 +448,11 @@ namespace EasyExpenseTracker.Web.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("EasyExpenseTracker.Web.Models.SavingsGoal", b =>
+                {
+                    b.Navigation("Contributions");
                 });
 #pragma warning restore 612, 618
         }

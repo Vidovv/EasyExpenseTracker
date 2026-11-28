@@ -28,6 +28,7 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     private const string BankImportPath = "/Expenses/Import";
     private const string BankImportSavePath = BankImportPath + "?handler=Save";
     private const string BankTransactionsPath = "/Expenses/BankTransactions";
+    private const string SavingsPath = "/Savings";
     private const string BankCsvHeader = "#Data operacji;#Opis operacji;#Rachunek;#Kategoria;#Kwota";
     private const string BankCsv = BankCsvHeader + "\n" + """
         2026-11-03;Wpływ testowy;Konto testowe;Wpływy;100,00 PLN
@@ -57,6 +58,7 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(_logs);
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        builder.Services.AddSingleton<TimeProvider>(_clock);
         ApplicationSetup.AddServices(builder.Services, _database.DataSource);
         builder.Services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme,
             options => options.TimeProvider = _clock);
@@ -148,14 +150,14 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ProtectedExpensePages_RequireSignIn()
+    public async Task ProtectedFinancePages_RequireSignIn()
     {
         using var client = CreateClient();
         var expenseId = Guid.NewGuid();
         var paths = new[]
         {
             ExpensesPath, CreateExpensePath, $"/Expenses/Edit/{expenseId}", $"/Expenses/Delete/{expenseId}",
-            BankImportPath, BankTransactionsPath
+            BankImportPath, BankTransactionsPath, SavingsPath, $"{SavingsPath}/Details/{expenseId}"
         };
         foreach (var path in paths)
         {
@@ -482,6 +484,114 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     {
         var pattern = $"""<dt>{Regex.Escape(category)}</dt>\s*<dd>\s*{Regex.Escape(amount)} PLN\s*<meter\b[^>]*\bvalue="{Regex.Escape(share)}"[^>]*>""";
         Assert.Matches(pattern, html);
+    }
+
+    [Fact]
+    public async Task SavingsGoals_OwnerCreatesGoalAndRecordsEachContributionOnce()
+    {
+        _clock.UtcNow = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+        using var owner = CreateClient();
+        using var other = CreateClient();
+        await RegisterAndSignInAsync(owner);
+        await RegisterAndSignInAsync(other, "drugie-konto@example.test");
+
+        var fields = new Dictionary<string, string>
+        {
+            ["RequestId"] = await ReadRequestIdAsync(owner, SavingsPath),
+            ["Input.Name"] = "",
+            ["Input.TargetAmount"] = "100,001",
+            ["Input.TargetDate"] = "2026-11-27"
+        };
+
+        using var invalidGoal = await SubmitAsync(owner, SavingsPath, fields);
+        Assert.Equal(HttpStatusCode.OK, invalidGoal.StatusCode);
+        var invalidGoalHtml = await ReadHtmlAsync(invalidGoal);
+        Assert.Contains("Podaj nazwę celu.", invalidGoalHtml);
+        Assert.Contains("Podaj dodatnią kwotę z dokładnością do groszy.", invalidGoalHtml);
+        Assert.Contains("Wybierz termin od dzisiaj.", invalidGoalHtml);
+
+        await using var db = _database.CreateContext();
+        Assert.False(await db.SavingsGoals.AnyAsync());
+
+        const string goalName = "Podróż O'Connor";
+        fields["Input.Name"] = $"  {goalName}  ";
+        fields["Input.TargetAmount"] = "100,00";
+        fields["Input.TargetDate"] = "2027-02-28";
+        using var created = await SubmitAsync(owner, SavingsPath, fields);
+        Assert.Equal(HttpStatusCode.Redirect, created.StatusCode);
+        var detailsPath = Assert.IsType<Uri>(created.Headers.Location).ToString();
+        Assert.Contains($"{SavingsPath}/Details/", detailsPath);
+
+        using var repeatedGoal = await SubmitAsync(owner, SavingsPath, fields);
+        Assert.Equal(HttpStatusCode.Redirect, repeatedGoal.StatusCode);
+        var goal = await db.SavingsGoals.AsNoTracking().SingleAsync();
+        Assert.Equal(goalName, goal.Name);
+        Assert.Equal(100m, goal.TargetAmount);
+        Assert.Equal(new DateOnly(2027, 2, 28), goal.TargetDate);
+        Assert.Equal(new DateOnly(2026, 11, 28), goal.CreatedOn);
+
+        using var privateList = await other.GetAsync(SavingsPath);
+        Assert.Equal(HttpStatusCode.OK, privateList.StatusCode);
+        Assert.DoesNotContain(goalName, await ReadHtmlAsync(privateList));
+        using var privateDetails = await other.GetAsync(detailsPath);
+        Assert.Equal(HttpStatusCode.NotFound, privateDetails.StatusCode);
+
+        var contribution = new Dictionary<string, string>
+        {
+            ["RequestId"] = await ReadRequestIdAsync(owner, detailsPath),
+            ["Input.Amount"] = "25,25",
+            ["Input.OccurredOn"] = "2026-11-29"
+        };
+        using var future = await SubmitAsync(owner, detailsPath, contribution);
+        Assert.Equal(HttpStatusCode.OK, future.StatusCode);
+        Assert.Contains("Data wpłaty może być najpóźniej dzisiaj.", await ReadHtmlAsync(future));
+
+        contribution["Input.OccurredOn"] = "2026-11-28";
+        using var foreignContribution = await SubmitAsync(other, detailsPath, contribution, SavingsPath);
+        Assert.Equal(HttpStatusCode.NotFound, foreignContribution.StatusCode);
+        using var missingToken = await SubmitAsync(owner, detailsPath, contribution, includeToken: false);
+        Assert.Equal(HttpStatusCode.BadRequest, missingToken.StatusCode);
+        Assert.False(await db.SavingsContributions.AnyAsync());
+
+        using var saved = await SubmitAsync(owner, detailsPath, contribution);
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        using var repeated = await SubmitAsync(owner, detailsPath, contribution);
+        Assert.Equal(HttpStatusCode.Redirect, repeated.StatusCode);
+        var deposit = await db.SavingsContributions.AsNoTracking().SingleAsync();
+        Assert.Equal(goal.Id, deposit.GoalId);
+        Assert.Equal(25.25m, deposit.Amount);
+        Assert.Equal(new DateOnly(2026, 11, 28), deposit.OccurredOn);
+
+        using var progress = await owner.GetAsync(detailsPath);
+        Assert.Equal(HttpStatusCode.OK, progress.StatusCode);
+        var progressHtml = await ReadHtmlAsync(progress);
+        Assert.Contains("""id="savings-saved">25,25 PLN</dd>""", progressHtml);
+        Assert.Contains("""id="savings-remaining">74,75 PLN</dd>""", progressHtml);
+        Assert.Contains("""id="savings-progress">25""", progressHtml);
+
+        contribution["RequestId"] = await ReadRequestIdAsync(owner, detailsPath);
+        contribution["Input.Amount"] = "100.00";
+        using var overTarget = await SubmitAsync(owner, detailsPath, contribution);
+        Assert.Equal(HttpStatusCode.Redirect, overTarget.StatusCode);
+        using var completed = await owner.GetAsync(detailsPath);
+        var completedHtml = await ReadHtmlAsync(completed);
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        Assert.Contains("""id="savings-saved">125,25 PLN</dd>""", completedHtml);
+        Assert.Contains("""id="savings-remaining">0,00 PLN</dd>""", completedHtml);
+        Assert.Contains("""id="savings-progress">100""", completedHtml);
+        Assert.Contains("Cel osiągnięty.", completedHtml);
+        Assert.Equal(2, await db.SavingsContributions.CountAsync());
+    }
+
+    private static async Task<string> ReadRequestIdAsync(HttpClient client, string path)
+    {
+        using var form = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, form.StatusCode);
+        var html = await form.Content.ReadAsStringAsync();
+        var match = Regex.Match(html, """<input\b[^>]*\bname="RequestId"[^>]*\bvalue="([^"]+)"[^>]*>""");
+        Assert.True(Guid.TryParse(match.Groups[1].Value, out _),
+            "The form should contain a request ID.");
+        return match.Groups[1].Value;
     }
 
     [Fact]

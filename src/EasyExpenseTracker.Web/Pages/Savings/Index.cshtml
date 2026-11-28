@@ -1,0 +1,63 @@
+@page
+@using System.Globalization
+@model EasyExpenseTracker.Web.Pages.Savings.IndexModel
+@{
+    ViewData["Title"] = "Cele oszczędnościowe";
+    var culture = CultureInfo.GetCultureInfo("pl-PL");
+}
+
+<h1>Cele oszczędnościowe</h1>
+
+<div class="row g-4 mt-1">
+    <section class="col-lg-5">
+        <h2 class="h4">Dodaj cel</h2>
+        <form method="post" asp-antiforgery="true">
+            <input asp-for="RequestId" type="hidden" />
+            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+            <div class="mb-3">
+                <label asp-for="Input.Name" class="form-label">Nazwa celu</label>
+                <input asp-for="Input.Name" class="form-control" required />
+                <span asp-validation-for="Input.Name" class="text-danger"></span>
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="Input.TargetAmount" class="form-label">Kwota docelowa (PLN)</label>
+                <input asp-for="Input.TargetAmount" type="text" inputmode="decimal" class="form-control" required />
+                <span asp-validation-for="Input.TargetAmount" class="text-danger"></span>
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="Input.TargetDate" class="form-label">Termin</label>
+                <input asp-for="Input.TargetDate" type="date" class="form-control" required />
+                <span asp-validation-for="Input.TargetDate" class="text-danger"></span>
+            </div>
+
+            <button type="submit" class="btn btn-primary">Utwórz cel</button>
+        </form>
+    </section>
+
+    <section class="col-lg-7">
+        <h2 class="h4">Moje cele</h2>
+        @if (Model.Goals.Count == 0)
+        {
+            <p>Brak celów oszczędnościowych.</p>
+        }
+        else
+        {
+            <ul class="list-group">
+                @foreach (var goal in Model.Goals)
+                {
+                    <li class="list-group-item">
+                        <a asp-page="./Details" asp-route-id="@goal.Id" class="fw-semibold">@goal.Name</a>
+                        <div>Zebrano @goal.SavedAmount.ToString("N2", culture) z @goal.TargetAmount.ToString("N2", culture) PLN</div>
+                        <div>Termin @goal.TargetDate.ToString("dd.MM.yyyy", culture)</div>
+                        <progress value="@goal.Progress.ToString(CultureInfo.InvariantCulture)" max="1"
+                                  aria-label="@($"Postęp celu {goal.Name}")"></progress>
+                        <span>@goal.Progress.ToString("P0", culture)</span>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+</div>

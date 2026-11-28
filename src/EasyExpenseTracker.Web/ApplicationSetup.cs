@@ -3,6 +3,7 @@ using EasyExpenseTracker.Web.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace EasyExpenseTracker.Web;
@@ -39,6 +40,7 @@ internal static class ApplicationSetup
         services.AddKeyedSingleton<IMemoryCache>("bank-import", (_, _) =>
         new MemoryCache(new MemoryCacheOptions { SizeLimit = 16 }));
 
+        services.TryAddSingleton(TimeProvider.System);
         services.AddRazorPages();
     }
 

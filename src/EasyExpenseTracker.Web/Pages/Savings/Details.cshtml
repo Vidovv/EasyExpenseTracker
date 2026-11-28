@@ -1,0 +1,83 @@
+@page "{id:guid}"
+@using System.Globalization
+@model EasyExpenseTracker.Web.Pages.Savings.DetailsModel
+@{
+    ViewData["Title"] = "Cel oszczędnościowy";
+    var culture = CultureInfo.GetCultureInfo("pl-PL");
+}
+
+@if (Model.Goal is { } goal)
+{
+    <a asp-page="./Index">Wszystkie cele</a>
+    <h1 class="mt-2">@goal.Name</h1>
+
+    <dl>
+        <dt>Termin</dt>
+        <dd>@goal.TargetDate.ToString("dd.MM.yyyy", culture)</dd>
+        <dt>Kwota docelowa</dt>
+        <dd>@goal.TargetAmount.ToString("N2", culture) PLN</dd>
+        <dt>Zebrano</dt>
+        <dd id="savings-saved">@goal.SavedAmount.ToString("N2", culture) PLN</dd>
+        <dt>Pozostało</dt>
+        <dd id="savings-remaining">@goal.RemainingAmount.ToString("N2", culture) PLN</dd>
+    </dl>
+    <progress value="@goal.Progress.ToString(CultureInfo.InvariantCulture)" max="1"
+              aria-label="Postęp celu"></progress>
+    <span id="savings-progress">@goal.Progress.ToString("P0", culture)</span>
+    @if (goal.RemainingAmount == 0m)
+    {
+        <p class="text-success mt-2">Cel osiągnięty.</p>
+    }
+
+    <div class="row g-4 mt-2">
+        <section class="col-lg-5">
+            <h2 class="h4">Zapisz wpłatę</h2>
+            <form method="post" asp-page="./Details" asp-route-id="@goal.Id" asp-antiforgery="true">
+                <input asp-for="RequestId" type="hidden" />
+                <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+                <div class="mb-3">
+                    <label asp-for="Input.Amount" class="form-label">Kwota (PLN)</label>
+                    <input asp-for="Input.Amount" type="text" inputmode="decimal" class="form-control" required />
+                    <span asp-validation-for="Input.Amount" class="text-danger"></span>
+                </div>
+
+                <div class="mb-3">
+                    <label asp-for="Input.OccurredOn" class="form-label">Data wpłaty</label>
+                    <input asp-for="Input.OccurredOn" type="date" class="form-control" required />
+                    <span asp-validation-for="Input.OccurredOn" class="text-danger"></span>
+                </div>
+
+                <button type="submit" class="btn btn-primary">Dodaj wpłatę</button>
+            </form>
+        </section>
+
+        <section class="col-lg-7">
+            <h2 class="h4">Ostatnie 20 wpłat</h2>
+            @if (Model.RecentContributions.Count == 0)
+            {
+                <p>Brak zapisanych wpłat.</p>
+            }
+            else
+            {
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Data</th>
+                            <th scope="col" class="text-end">Kwota</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in Model.RecentContributions)
+                        {
+                            <tr>
+                                <td>@item.Date.ToString("dd.MM.yyyy", culture)</td>
+                                <td class="text-end">@item.Amount.ToString("N2", culture) PLN</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+    </div>
+}
