@@ -20,7 +20,7 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
         private const int PageSize = 50;
 
         public sealed record TransactionRow(
-            Guid Id, DateOnly Date, string Description, 
+            Guid Id, DateOnly Date, string Description,
             string BankCategory, decimal Amount, string Currency);
 
         public IReadOnlyList<TransactionRow> Transactions { get; private set; } = [];
@@ -36,6 +36,11 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
         }
 
         public BankTotals? MonthlyTotals { get; private set; }
+
+        public sealed record CategoryDebit(string Category, decimal Amount);
+
+        public IReadOnlyList<CategoryDebit> MonthlyDebitsByCategory { get; private set; } = [];
+
         public async Task<IActionResult> OnGetAsync(int p = 1)
         {
             if(!Guid.TryParse(users.GetUserId(User), out var userId))
@@ -61,14 +66,28 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
                 query = query.Where(item =>
                     item.OccuredOn >= firstDay && item.OccuredOn <= lastDay);
 
-                MonthlyTotals = await query
+                var categoryTotals = await query
                     .Where(item => item.Currency == "PLN")
-                    .GroupBy(_ => 1)
-                    .Select(group => new BankTotals(
-                        group.Sum(item => item.Amount > 0m ? item.Amount : 0m),
-                        group.Sum(item => item.Amount < 0m ? -item.Amount : 0m)))
-                    .FirstOrDefaultAsync(cancellation)
-                    ?? new BankTotals(0m, 0m);
+                    .GroupBy(item => item.BankCategory.Trim() == ""
+                        ? "Bez kategorii"
+                        : item.BankCategory.Trim())
+                    .Select(group => new
+                    {
+                        Category = group.Key,
+                        Credits = group.Sum(item => item.Amount > 0m ? item.Amount : 0m),
+                        Debits = group.Sum(item => item.Amount < 0m ? -item.Amount : 0m)
+                    })
+                    .ToListAsync(cancellation);
+
+                MonthlyTotals = new BankTotals(
+                    categoryTotals.Sum(category => category.Credits),
+                    categoryTotals.Sum(category => category.Debits));
+                MonthlyDebitsByCategory = categoryTotals
+                    .Where(category => category.Debits > 0m)
+                    .OrderByDescending(category => category.Debits)
+                    .ThenBy(category => category.Category, StringComparer.Ordinal)
+                    .Select(category => new CategoryDebit(category.Category, category.Debits))
+                    .ToArray();
             }
 
             var count = await query.CountAsync(cancellation);

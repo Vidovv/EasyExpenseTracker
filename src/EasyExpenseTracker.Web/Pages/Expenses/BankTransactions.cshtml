@@ -35,6 +35,24 @@
     </dl>
 }
 
+@if (Model.MonthlyTotals is { Debits: > 0m } monthlyTotals)
+{
+    <h3 class="h5">Obciążenia według kategorii</h3>
+    <dl class="mb-4">
+        @foreach (var category in Model.MonthlyDebitsByCategory)
+        {
+            var share = category.Amount / monthlyTotals.Debits;
+            <dt>@category.Category</dt>
+            <dd>
+                @category.Amount.ToString("N2", culture) PLN
+                <meter min="0" max="1" value="@share.ToString(CultureInfo.InvariantCulture)"
+                       aria-label="@($"Udział kategorii {category.Category}")"></meter>
+                @share.ToString("P1", culture)
+            </dd>
+        }
+    </dl>
+}
+
 @if(Model.Transactions.Count == 0)
 {
     <p>Brak zapisanych operacji</p>

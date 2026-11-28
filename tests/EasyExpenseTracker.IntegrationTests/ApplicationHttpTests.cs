@@ -430,8 +430,17 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         await RegisterAndSignInAsync(other, "drugie-konto@example.test");
 
         var rows = Enumerable.Range(1, 50)
-            .Select(number => $"2026-11-30;Obciążenie {number};Konto testowe;Żywność;-1,00 PLN")
-            .Append("2026-11-01;Wpływ z pierwszego dnia;Konto testowe;Wpływy;100,00 PLN")
+            .Select(number =>
+            {
+                var category = number switch
+                {
+                    48 or 49 => "Transport",
+                    50 => "",
+                    _ => "Żywność"
+                };
+                return $"2026-11-30;Obciążenie {number};Konto testowe;{category};-1,00 PLN";
+            })
+            .Append("2026-11-01;Wpływ z pierwszego dnia;Konto testowe;Żywność;100,00 PLN")
             .Append("2026-10-31;Operacja z października;Konto testowe;Wpływy;700,00 PLN")
             .Append("2026-12-01;Operacja z grudnia;Konto testowe;Wpływy;800,00 PLN");
         await ImportTestStatementAsync(owner, BankCsvHeader + "\n" + string.Join("\n", rows));
@@ -443,6 +452,9 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         Assert.Contains("""id="monthly-credits">100,00 PLN</dd>""", firstHtml);
         Assert.Contains("""id="monthly-debits">50,00 PLN</dd>""", firstHtml);
         Assert.Contains("""id="monthly-net">50,00 PLN</dd>""", firstHtml);
+        AssertCategoryShare(firstHtml, "Żywność", "47,00", "0.94");
+        AssertCategoryShare(firstHtml, "Transport", "2,00", "0.04");
+        AssertCategoryShare(firstHtml, "Bez kategorii", "1,00", "0.02");
         Assert.Contains("Obciążenie 50", firstHtml);
         Assert.DoesNotContain("Wpływ z pierwszego dnia", firstHtml);
         Assert.DoesNotContain("Operacja z października", firstHtml);
@@ -459,6 +471,17 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         Assert.Contains("""id="monthly-credits">100,00 PLN</dd>""", nextHtml);
         Assert.Contains("""id="monthly-debits">50,00 PLN</dd>""", nextHtml);
         Assert.Contains("""id="monthly-net">50,00 PLN</dd>""", nextHtml);
+        AssertCategoryShare(nextHtml, "Żywność", "47,00", "0.94");
+
+        using var emptyMonth = await owner.GetAsync(BankTransactionsPath + "?Month=2026-09");
+        Assert.Equal(HttpStatusCode.OK, emptyMonth.StatusCode);
+        Assert.DoesNotContain("Obciążenia według kategorii", await ReadHtmlAsync(emptyMonth));
+    }
+
+    private static void AssertCategoryShare(string html, string category, string amount, string share)
+    {
+        var pattern = $"""<dt>{Regex.Escape(category)}</dt>\s*<dd>\s*{Regex.Escape(amount)} PLN\s*<meter\b[^>]*\bvalue="{Regex.Escape(share)}"[^>]*>""";
+        Assert.Matches(pattern, html);
     }
 
     [Fact]
