@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using EasyExpenseTracker.Web;
 using EasyExpenseTracker.Web.Models;
@@ -24,6 +25,9 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     private const string LoginPath = "/Account/Login";
     private const string ExpensesPath = "/Expenses";
     private const string CreateExpensePath = "/Expenses/Create";
+    private const string BankImportPath = "/Expenses/Import";
+    private const string BankImportSavePath = BankImportPath + "?handler=Save";
+    private const string BankTransactionsPath = "/Expenses/BankTransactions";
     private const string LogoutPath = "/?handler=Logout";
     private const string AntiforgeryField = "__RequestVerificationToken";
     private const string Email = "wlasciciel@example.test";
@@ -143,7 +147,12 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     {
         using var client = CreateClient();
         var expenseId = Guid.NewGuid();
-        foreach (var path in new[] { ExpensesPath, CreateExpensePath, $"/Expenses/Edit/{expenseId}", $"/Expenses/Delete/{expenseId}" })
+        var paths = new[]
+        {
+            ExpensesPath, CreateExpensePath, $"/Expenses/Edit/{expenseId}", $"/Expenses/Delete/{expenseId}",
+            BankImportPath, BankTransactionsPath
+        };
+        foreach (var path in paths)
         {
             using var response = await client.GetAsync(path);
             AssertRedirectsToLogin(response);
@@ -297,6 +306,59 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task BankImport_ConfirmsOnceAndShowsOnlyOwnerTransactions()
+    {
+        using var owner = CreateClient();
+        using var other = CreateClient();
+        await RegisterAndSignInAsync(owner);
+        await RegisterAndSignInAsync(other, "drugie-konto@example.test");
+
+        var previewId = await PreviewBankImportAsync(owner);
+        await using var db = _database.CreateContext();
+        Assert.False(await db.BankTransactions.AnyAsync());
+
+        var fields = new Dictionary<string, string> { ["previewId"] = previewId };
+        using var missingToken = await SubmitAsync(owner, BankImportSavePath, fields, includeToken: false);
+        Assert.Equal(HttpStatusCode.BadRequest, missingToken.StatusCode);
+
+        using var foreignSave = await SubmitAsync(other, BankImportSavePath, fields, BankImportPath);
+        Assert.Equal(HttpStatusCode.OK, foreignSave.StatusCode);
+        Assert.Contains("Podgląd jest niedostępny", await ReadHtmlAsync(foreignSave));
+        Assert.False(await db.BankTransactions.AnyAsync());
+
+        using var save = await SubmitAsync(owner, BankImportSavePath, fields, BankImportPath);
+        Assert.Equal(HttpStatusCode.Redirect, save.StatusCode);
+
+        var amounts = await db.BankTransactions
+            .OrderBy(item => item.Amount)
+            .Select(item => item.Amount)
+            .ToArrayAsync();
+        Assert.Equal(new[] { -12.34m, 100m }, amounts);
+
+        fields["previewId"] = await PreviewBankImportAsync(owner);
+        using var duplicate = await SubmitAsync(owner, BankImportSavePath, fields, BankImportPath);
+        Assert.Equal(HttpStatusCode.Redirect, duplicate.StatusCode);
+        Assert.Equal(2, await db.BankTransactions.CountAsync());
+
+        using var duplicateStatus = await owner.GetAsync(BankImportPath);
+        Assert.Equal(HttpStatusCode.OK, duplicateStatus.StatusCode);
+        Assert.Contains("Ten wyciąg został już zapisany.", await ReadHtmlAsync(duplicateStatus));
+
+        using var ownerList = await owner.GetAsync(BankTransactionsPath);
+        Assert.Equal(HttpStatusCode.OK, ownerList.StatusCode);
+        var ownerHtml = await ReadHtmlAsync(ownerList);
+        Assert.Contains("Obciążenie testowe", ownerHtml);
+        Assert.Contains("Wpływ testowy", ownerHtml);
+
+        using var otherList = await other.GetAsync(BankTransactionsPath);
+        Assert.Equal(HttpStatusCode.OK, otherList.StatusCode);
+        var otherHtml = await ReadHtmlAsync(otherList);
+        Assert.Contains("Brak zapisanych operacji", otherHtml);
+        Assert.DoesNotContain("Obciążenie testowe", otherHtml);
+        Assert.DoesNotContain("Wpływ testowy", otherHtml);
+    }
+
+    [Fact]
     public async Task ApplicationLogs_OmitAccountAndExpenseFormValues()
     {
         using var client = CreateClient();
@@ -348,17 +410,17 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         ["Input.Category"] = category.ToString()
     };
 
-    private static async Task RegisterAsync(HttpClient client, string password)
+    private static async Task RegisterAsync(HttpClient client, string password, string email = Email)
     {
-        using var response = await SubmitAsync(client, RegisterPath, AccountFields(Email, password));
+        using var response = await SubmitAsync(client, RegisterPath, AccountFields(email, password));
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
     }
 
-    private static async Task RegisterAndSignInAsync(HttpClient client)
+    private static async Task RegisterAndSignInAsync(HttpClient client, string email = Email)
     {
         var password = NewPassword();
-        await RegisterAsync(client, password);
-        using var response = await SubmitAsync(client, LoginPath, AccountFields(Email, password));
+        await RegisterAsync(client, password, email);
+        using var response = await SubmitAsync(client, LoginPath, AccountFields(email, password));
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
     }
 
@@ -366,6 +428,40 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     {
         using var response = await SubmitAsync(client, CreateExpensePath, ExpenseFields(description, amount, date, category));
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+    }
+
+    private static async Task<string> PreviewBankImportAsync(HttpClient client)
+    {
+        const string csv = """
+            #Data operacji;#Opis operacji;#Rachunek;#Kategoria;#Kwota
+            2026-11-03;Wpływ testowy;Konto testowe;Wpływy;100,00 PLN
+            2026-11-05;Obciążenie testowe;Konto testowe;Żywność;-12,34 PLN
+            """;
+
+        using var form = await client.GetAsync(BankImportPath);
+        Assert.Equal(HttpStatusCode.OK, form.StatusCode);
+        var token = ReadAntiforgeryToken(await form.Content.ReadAsStringAsync());
+
+        using var body = new MultipartFormDataContent();
+        body.Add(new StringContent(token), AntiforgeryField);
+        body.Add(new StringContent(csv, Encoding.UTF8, "text/csv"), "CsvFile", "test.csv");
+
+        using var response = await client.PostAsync(BankImportPath, body);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        var match = Regex.Match(html, "name=\"previewId\"\\s+value=\"([^\"]+)\"");
+        Assert.True(Guid.TryParse(match.Groups[1].Value, out _),
+            "The import preview should contain an ID for confirmation.");
+
+        return match.Groups[1].Value;
+    }
+
+    private static string ReadAntiforgeryToken(string html)
+    {
+        var match = Regex.Match(html,
+            """<input\b[^>]*\bname="__RequestVerificationToken"[^>]*\bvalue="([^"]+)"[^>]*>""");
+        Assert.True(match.Success, "The test form should contain an antiforgery token.");
+        return WebUtility.HtmlDecode(match.Groups[1].Value);
     }
 
     private static async Task<HttpResponseMessage> SubmitAsync(
@@ -376,11 +472,9 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
             using var form = await client.GetAsync(formPath ?? path);
             Assert.Equal(HttpStatusCode.OK, form.StatusCode);
             var html = await form.Content.ReadAsStringAsync();
-            var match = Regex.Match(html, """<input\b[^>]*\bname="__RequestVerificationToken"[^>]*\bvalue="([^"]+)"[^>]*>""");
-            Assert.True(match.Success, "The test form should contain an antiforgery token.");
             fields = new Dictionary<string, string>(fields)
             {
-                [AntiforgeryField] = WebUtility.HtmlDecode(match.Groups[1].Value)
+                [AntiforgeryField] = ReadAntiforgeryToken(html)
             };
         }
 

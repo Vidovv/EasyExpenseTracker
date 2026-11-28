@@ -1,0 +1,56 @@
+@page
+@model EasyExpenseTracker.Web.Pages.Expenses.BankTransactionsModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Operacje bankowe";
+    var culture = CultureInfo.GetCultureInfo("pl-PL");
+}
+
+<h1>Operacje bankowe</h1>
+<a asp-page="/Expenses/Import" class="btn btn-primary mb-3">Importuj wyciąg</a>
+
+@if(Model.Transactions.Count == 0)
+{
+    <p>Brak zapisanych operacji</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Data</th>
+                    <th scope="col">Opis</th>
+                    <th scope="col">Kategoria bankowa</th>
+                    <th scope="col" class="text-end">Kwota</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach(var operation in Model.Transactions)
+                {
+                    <tr>
+                        <td>@operation.Date.ToString("dd.MM.yyyy", culture)</td>
+                        <td>@operation.Description</td>
+                        <td>@operation.BankCategory</td>
+                        <td class="text-end text-nowrap">@operation.Amount.ToString("N2", culture) @operation.Currency</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if(Model.PageCount > 1)
+    {
+        <nav aria-label="Strony operacji bankowych">
+            @if(Model.PageNumber > 1)
+            {
+                <a asp-page="./BankTransactions" asp-route-p="@(Model.PageNumber - 1)">Poprzednia</a>
+            }
+            <span class="mx-2">Strona @Model.PageNumber z @Model.PageCount</span>
+            @if(Model.PageNumber < Model.PageCount)
+            {
+                <a asp-page="./BankTransactions" asp-route="@(Model.PageNumber + 1)">Następna</a>
+            }
+        </nav>
+    }
+}
