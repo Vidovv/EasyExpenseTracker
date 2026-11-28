@@ -28,6 +28,11 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     private const string BankImportPath = "/Expenses/Import";
     private const string BankImportSavePath = BankImportPath + "?handler=Save";
     private const string BankTransactionsPath = "/Expenses/BankTransactions";
+    private const string BankCsvHeader = "#Data operacji;#Opis operacji;#Rachunek;#Kategoria;#Kwota";
+    private const string BankCsv = BankCsvHeader + "\n" + """
+        2026-11-03;Wpływ testowy;Konto testowe;Wpływy;100,00 PLN
+        2026-11-05;Obciążenie testowe;Konto testowe;Żywność;-12,34 PLN
+        """;
     private const string LogoutPath = "/?handler=Logout";
     private const string AntiforgeryField = "__RequestVerificationToken";
     private const string Email = "wlasciciel@example.test";
@@ -359,6 +364,104 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task BankImport_OwnerCanDeleteAndReimportOnlyTheSelectedStatement()
+    {
+        using var owner = CreateClient();
+        using var other = CreateClient();
+        await RegisterAndSignInAsync(owner);
+        await RegisterAndSignInAsync(other, "drugie-konto@example.test");
+        await ImportTestStatementAsync(owner);
+
+        await using var db = _database.CreateContext();
+        var ownerId = await db.Users
+            .Where(user => user.Email == Email)
+            .Select(user => user.Id)
+            .SingleAsync();
+        var original = await db.BankTransactions
+            .Where(item => item.UserId == ownerId && item.ImportRowNumber == 1)
+            .Select(item => new { item.Id, item.ImportFileHash })
+            .SingleAsync();
+
+        await ImportTestStatementAsync(other);
+        await ImportTestStatementAsync(owner, BankCsvHeader + "\n" +
+            "2026-11-08;Inny wyciąg;Konto testowe;Transport;-10,00 PLN");
+
+        var selectedRows = db.BankTransactions
+            .Where(item => item.UserId == ownerId && item.ImportFileHash == original.ImportFileHash);
+        var unrelatedRows = db.BankTransactions
+            .Where(item => item.UserId != ownerId || item.ImportFileHash != original.ImportFileHash)
+            .OrderBy(item => item.Id)
+            .Select(item => item.Id);
+        var unrelatedIds = await unrelatedRows.ToArrayAsync();
+        Assert.Equal(2, await selectedRows.CountAsync());
+        Assert.Equal(3, unrelatedIds.Length);
+
+        var path = $"/Expenses/DeleteBankImport/{original.Id}";
+        using var foreignConfirmation = await other.GetAsync(path);
+        Assert.Equal(HttpStatusCode.NotFound, foreignConfirmation.StatusCode);
+        using var foreignDelete = await SubmitAsync(other, path, [], BankImportPath);
+        Assert.Equal(HttpStatusCode.NotFound, foreignDelete.StatusCode);
+        using var missingToken = await SubmitAsync(owner, path, [], includeToken: false);
+        Assert.Equal(HttpStatusCode.BadRequest, missingToken.StatusCode);
+
+        using var confirmation = await owner.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+        Assert.Contains("<strong>2</strong>", await ReadHtmlAsync(confirmation));
+        Assert.Equal(2, await selectedRows.CountAsync());
+
+        using var deleted = await SubmitAsync(owner, path, []);
+        Assert.Equal(HttpStatusCode.Redirect, deleted.StatusCode);
+        Assert.False(await selectedRows.AnyAsync());
+        Assert.Equal(unrelatedIds, await unrelatedRows.ToArrayAsync());
+
+        await ImportTestStatementAsync(owner);
+        using var staleDelete = await SubmitAsync(owner, path, [], BankImportPath);
+        Assert.Equal(HttpStatusCode.NotFound, staleDelete.StatusCode);
+        Assert.Equal(2, await selectedRows.CountAsync());
+        Assert.Equal(unrelatedIds, await unrelatedRows.ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task BankTransactions_MonthlyTotalsCoverAllPagesForTheSelectedAccountAndMonth()
+    {
+        using var owner = CreateClient();
+        using var other = CreateClient();
+        await RegisterAndSignInAsync(owner);
+        await RegisterAndSignInAsync(other, "drugie-konto@example.test");
+
+        var rows = Enumerable.Range(1, 50)
+            .Select(number => $"2026-11-30;Obciążenie {number};Konto testowe;Żywność;-1,00 PLN")
+            .Append("2026-11-01;Wpływ z pierwszego dnia;Konto testowe;Wpływy;100,00 PLN")
+            .Append("2026-10-31;Operacja z października;Konto testowe;Wpływy;700,00 PLN")
+            .Append("2026-12-01;Operacja z grudnia;Konto testowe;Wpływy;800,00 PLN");
+        await ImportTestStatementAsync(owner, BankCsvHeader + "\n" + string.Join("\n", rows));
+        await ImportTestStatementAsync(other);
+
+        using var firstPage = await owner.GetAsync(BankTransactionsPath + "?Month=2026-11");
+        Assert.Equal(HttpStatusCode.OK, firstPage.StatusCode);
+        var firstHtml = await ReadHtmlAsync(firstPage);
+        Assert.Contains("""id="monthly-credits">100,00 PLN</dd>""", firstHtml);
+        Assert.Contains("""id="monthly-debits">50,00 PLN</dd>""", firstHtml);
+        Assert.Contains("""id="monthly-net">50,00 PLN</dd>""", firstHtml);
+        Assert.Contains("Obciążenie 50", firstHtml);
+        Assert.DoesNotContain("Wpływ z pierwszego dnia", firstHtml);
+        Assert.DoesNotContain("Operacja z października", firstHtml);
+        Assert.DoesNotContain("Operacja z grudnia", firstHtml);
+        Assert.DoesNotContain("Obciążenie testowe", firstHtml);
+
+        var nextLink = Regex.Match(firstHtml, """href="([^"]+)">\s*Następna\s*</a>""");
+        Assert.True(nextLink.Success, "The first page should link to the next page of the selected month.");
+
+        using var nextPage = await owner.GetAsync(nextLink.Groups[1].Value);
+        Assert.Equal(HttpStatusCode.OK, nextPage.StatusCode);
+        var nextHtml = await ReadHtmlAsync(nextPage);
+        Assert.Contains("Wpływ z pierwszego dnia", nextHtml);
+        Assert.Contains("""id="monthly-credits">100,00 PLN</dd>""", nextHtml);
+        Assert.Contains("""id="monthly-debits">50,00 PLN</dd>""", nextHtml);
+        Assert.Contains("""id="monthly-net">50,00 PLN</dd>""", nextHtml);
+    }
+
+    [Fact]
     public async Task ApplicationLogs_OmitAccountAndExpenseFormValues()
     {
         using var client = CreateClient();
@@ -430,14 +533,17 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
     }
 
-    private static async Task<string> PreviewBankImportAsync(HttpClient client)
+    private static async Task ImportTestStatementAsync(HttpClient client, string csv = BankCsv)
     {
-        const string csv = """
-            #Data operacji;#Opis operacji;#Rachunek;#Kategoria;#Kwota
-            2026-11-03;Wpływ testowy;Konto testowe;Wpływy;100,00 PLN
-            2026-11-05;Obciążenie testowe;Konto testowe;Żywność;-12,34 PLN
-            """;
+        var previewId = await PreviewBankImportAsync(client, csv);
+        var fields = new Dictionary<string, string> { ["previewId"] = previewId };
 
+        using var response = await SubmitAsync(client, BankImportSavePath, fields, BankImportPath);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+    }
+
+    private static async Task<string> PreviewBankImportAsync(HttpClient client, string csv = BankCsv)
+    {
         using var form = await client.GetAsync(BankImportPath);
         Assert.Equal(HttpStatusCode.OK, form.StatusCode);
         var token = ReadAntiforgeryToken(await form.Content.ReadAsStringAsync());
