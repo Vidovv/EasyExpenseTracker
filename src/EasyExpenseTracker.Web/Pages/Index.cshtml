@@ -1,20 +1,169 @@
 @page
+@using System.Globalization
 @model IndexModel
 @{
-    ViewData["Title"] = "Home page";
+    var signedIn = User.Identity?.IsAuthenticated == true;
+    ViewData["Title"] = signedIn ? "Pulpit" : "Zarządzaj wydatkami i oszczędnościami";
+    var polish = CultureInfo.GetCultureInfo("pl-PL");
+    string Money(decimal amount) => $"{amount.ToString("N2", polish)} zł";
 }
 
-@if(User.Identity?.IsAuthenticated == true)
+@if (!signedIn)
 {
-    <p role="status">Jesteś zalogowany</p>
+    <section class="eet-welcome-band" aria-labelledby="welcome-title">
+        <div class="eet-wrap eet-hero">
+            <div class="eet-hero-copy">
+                <h1 id="welcome-title">Zobacz, ile możesz <em>odłożyć.</em></h1>
+                <p>Zaimportuj wyciąg bankowy, sprawdź, na co wydajesz, i zaplanuj oszczędności na swój cel.</p>
+                <div class="eet-links">
+                    <a class="btn btn-primary" asp-page="/Account/Register">Utwórz konto</a>
+                    <a class="btn btn-outline-secondary" asp-page="/Account/Login">Zaloguj się</a>
+                </div>
+            </div>
 
-    <form method="post" asp-page="/Index" asp-page-handler="Logout" asp-antiforgery="true">
-        <button type="submit" class="btn btn-outline-secondary">Wyloguj się</button>   
-    </form>
-    
+            <section class="eet-example" aria-labelledby="example-title">
+                <div class="eet-split">
+                    <h2 id="example-title">Plan na kurs zawodowy</h2>
+                    <span class="eet-label">Przykład</span>
+                </div>
+                <div class="eet-example-content">
+                    <div class="eet-example-summary">
+                        <strong class="eet-amount">500,00 zł</strong>
+                        <span class="eet-label">Przewidywana miesięczna nadwyżka</span>
+                    </div>
+                    <div>
+                        <div class="eet-bar">
+                            <div class="eet-split"><span>Po odłożeniu rezerwy</span><strong>300 zł / mies.</strong></div>
+                            <meter class="eet-meter eet-meter-secondary" min="0" max="500" value="300" aria-hidden="true"></meter>
+                        </div>
+                        <div class="eet-bar">
+                            <div class="eet-split"><span>Po zmniejszeniu wydatków</span><strong>400 zł / mies.</strong></div>
+                            <meter class="eet-meter" min="0" max="500" value="400" aria-hidden="true"></meter>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </section>
+    <div class="eet-feature-band" id="jak-dziala">
+        <div class="eet-wrap">
+            <ul class="eet-features">
+                <li class="eet-card"><h2>Zaimportuj wyciąg CSV</h2><p>Sprawdź operacje w podglądzie i zapisz je jednym krokiem.</p></li>
+                <li class="eet-card"><h2>Zobacz wydatki</h2><p>Porównaj kategorie i sprawdź wynik wybranego miesiąca.</p></li>
+                <li class="eet-card"><h2>Odkładaj na swój cel</h2><p>Ustal rezerwę i sprawdź, jak zmiana wydatków wpłynie na termin.</p></li>
+            </ul>
+        </div>
+    </div>
 }
+else
+{
+    var statement = Model.Statement;
+    <header class="eet-dashboard-heading">
+        <h1>Pulpit</h1>
+        @if (statement is not null)
+        {
+            <p>
+                @statement.Month.ToString("Y", polish) · Ostatni wyciąg (PLN)
+                @if (statement.Forecast.HasValue)
+                {
+                    <span> · Potwierdzony miesiąc</span>
+                }
+            </p>
+        }
+    </header>
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
-</div>
+    @if (statement is not null)
+    {
+        <dl class="eet-metrics" aria-label="Podsumowanie ostatniego wyciągu">
+            <div class="eet-card eet-metric">
+                <dt>Bilans wyciągu</dt>
+                <dd class="eet-amount @(statement.Net < 0m ? "text-danger" : "")">@(statement.Net > 0m ? "+" : "")@Money(statement.Net)</dd>
+            </div>
+            <div class="eet-card eet-metric">
+                <dt>Wpływy</dt>
+                <dd class="eet-amount">@Money(statement.Credits)</dd>
+            </div>
+            <div class="eet-card eet-metric">
+                <dt>Obciążenia</dt>
+                <dd class="eet-amount">@Money(statement.Debits)</dd>
+            </div>
+            <div class="eet-card eet-metric">
+                <dt>Przewidywana nadwyżka</dt>
+                <dd class="eet-amount">@(statement.Forecast is decimal forecast ? Money(forecast) : "Brak danych")</dd>
+                @if (!statement.Forecast.HasValue)
+                {
+                    <dd class="eet-label">Potwierdź pełny zakończony miesiąc w Planie oszczędzania.</dd>
+                }
+            </div>
+        </dl>
+    }
+
+    <div class="eet-dashboard-charts">
+        <section class="eet-card" aria-labelledby="debits-title">
+            <h2 id="debits-title">Obciążenia według kategorii</h2>
+            @if (statement is null)
+            {
+                <p>Zaimportuj wyciąg, aby zobaczyć podsumowanie i ostatnie wydatki.</p>
+            }
+            else if (statement.Categories.Count == 0)
+            {
+                <p>Na wyciągu brak obciążeń w tym miesiącu.</p>
+            }
+            else
+            {
+                @foreach (var category in statement.Categories)
+                {
+                    <div class="eet-bar">
+                        <div class="eet-split"><span>@category.Name</span><strong>@Money(category.Amount)</strong></div>
+                        <meter class="eet-meter" min="0" max="@statement.Debits.ToString(CultureInfo.InvariantCulture)"
+                               value="@category.Amount.ToString(CultureInfo.InvariantCulture)" aria-hidden="true"></meter>
+                    </div>
+                }
+            }
+        </section>
+
+        <section class="eet-card" aria-labelledby="goal-title">
+            <h2 id="goal-title">Cel oszczędnościowy</h2>
+            @if (Model.Goal is { } goal)
+            {
+                <strong>@goal.Name</strong>
+                <div class="eet-bar">
+                    <div class="eet-split">
+                        <span>@Money(goal.SavedAmount) z @Money(goal.TargetAmount)</span>
+                        <strong>@goal.Progress.ToString("P0", polish)</strong>
+                    </div>
+                    <meter class="eet-meter" min="0" max="1" value="@goal.Progress.ToString(CultureInfo.InvariantCulture)"
+                           aria-hidden="true"></meter>
+                </div>
+            }
+            else
+            {
+                <p>Nie masz aktywnego celu. Możesz go dodać w sekcji Cele oszczędnościowe.</p>
+            }
+        </section>
+    </div>
+
+    @if (statement?.RecentDebits.Count > 0)
+    {
+        <section class="eet-card eet-recent" aria-labelledby="recent-title">
+            <h2 id="recent-title">Ostatnie wydatki z wyciągu</h2>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0" aria-labelledby="recent-title">
+                    <thead>
+                        <tr><th scope="col">Opis</th><th scope="col">Data</th><th scope="col" class="text-end">Kwota</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var debit in statement.RecentDebits)
+                        {
+                            <tr>
+                                <th scope="row">@debit.Description</th>
+                                <td><time datetime="@debit.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)">@debit.Date.ToString("dd.MM.yyyy", polish)</time></td>
+                                <td class="text-end text-nowrap">@Money(debit.Amount)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+}

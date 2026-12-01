@@ -1,4 +1,5 @@
 using EasyExpenseTracker.Web.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace EasyExpenseTracker.Web.Data;
 
@@ -35,4 +36,34 @@ internal static class BankStatements
         var hashes = owned.Where(item => item.Id == transactionId).Select(item => item.ImportFileHash);
         return owned.Where(item => hashes.Contains(item.ImportFileHash));
     }
+
+    public static IQueryable<BankTransaction> PlnForMonth(IQueryable<BankTransaction> statement, BankCalendarMonth month)
+    {
+        var firstDay = month.FirstDay;
+        var lastDay = month.LastDay;
+        return statement.Where(item => item.Currency == "PLN" &&
+            item.OccuredOn >= firstDay && item.OccuredOn <= lastDay);
+    }
+
+    public static Task<List<MonthGroup>> GroupMonthAsync(IQueryable<BankTransaction> operations, CancellationToken cancellation) =>
+        operations.GroupBy(item => new
+            {
+                item.PlanningKind,
+                Category = item.BankCategory.Trim() == "" ? "Bez kategorii" : item.BankCategory.Trim()
+            })
+            .Select(group => new MonthGroup(
+                group.Key.PlanningKind, group.Key.Category,
+                group.Sum(item => item.Amount > 0m ? item.Amount : 0m),
+                group.Sum(item => item.Amount < 0m ? -item.Amount : 0m)))
+            .ToListAsync(cancellation);
+
+    public static SavingsPlan CreatePlan(IReadOnlyList<MonthGroup> groups, decimal reserve = 0m, decimal reduction = 0m) =>
+        new(
+            groups.Sum(group => group.Inflows - group.Outflows),
+            groups.Where(group => group.Kind != BankOperationKind.OwnTransfer)
+                .Sum(group => group.Inflows - group.Outflows),
+            groups.Where(group => group.Kind == BankOperationKind.OneOffIncome).Sum(group => group.Inflows),
+            reserve, reduction);
+
+    public sealed record MonthGroup(BankOperationKind Kind, string Category, decimal Inflows, decimal Outflows);
 }

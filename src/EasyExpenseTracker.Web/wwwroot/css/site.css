@@ -1,31 +1,628 @@
-html {
-  font-size: 14px;
+:root {
+    --eet-base: #101412;
+    --eet-chrome: #1c2520;
+    --eet-canvas: #17201b;
+    --eet-panel: #25332a;
+    --eet-raised: #304438;
+    --eet-line: #45584c;
+    --eet-text: #f2f7f3;
+    --eet-muted: #b7c5bc;
+    --eet-accent: #85e9a6;
+    --eet-on-accent: #0c1a11;
+    --eet-focus: #b3ffcb;
+    --eet-track: #3a4f40;
+    --eet-highlight: #284633;
+    --eet-accent-line: #527e63;
+    --eet-control-line: #7b9182;
+    --eet-accent-hover: #a9f6be;
+    --eet-secondary: #78bc91;
+    --eet-feature-bg: #1a231d;
+    --eet-hero-start: #2b4937;
+    --eet-hero-mid: #1e3426;
+    --eet-shadow: rgb(0 0 0 / 24%);
+    --eet-color-danger-rgb: 255, 170, 177;
+    --eet-color-success-rgb: 133, 233, 166;
 }
 
-@media (min-width: 768px) {
-  html {
-    font-size: 16px;
-  }
+:root[data-bs-theme="light"] {
+    --eet-base: #eaf0ec;
+    --eet-chrome: #ffffff;
+    --eet-canvas: #f2f7f3;
+    --eet-panel: #ffffff;
+    --eet-raised: #e1eee5;
+    --eet-line: #c0d0c4;
+    --eet-text: #14251b;
+    --eet-muted: #476052;
+    --eet-accent: #236945;
+    --eet-on-accent: #ffffff;
+    --eet-focus: #225f40;
+    --eet-track: #dce8df;
+    --eet-highlight: #e0f0e5;
+    --eet-accent-line: #779885;
+    --eet-control-line: #687b6d;
+    --eet-accent-hover: #174e32;
+    --eet-secondary: #407b57;
+    --eet-feature-bg: #f0f5f1;
+    --eet-hero-start: #d4ede0;
+    --eet-hero-mid: #e6f4eb;
+    --eet-shadow: rgb(23 61 41 / 12%);
+    --eet-color-danger-rgb: 153, 33, 54;
+    --eet-color-success-rgb: 35, 105, 69;
 }
 
-.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
-}
-
-html {
-  position: relative;
-  min-height: 100%;
+:root[data-bs-theme] {
+    --bs-body-bg: var(--eet-base);
+    --bs-body-color: var(--eet-text);
+    --bs-emphasis-color: var(--eet-text);
+    --bs-secondary-color: var(--eet-muted);
+    --bs-secondary-bg: var(--eet-raised);
+    --bs-tertiary-bg: var(--eet-panel);
+    --bs-border-color: var(--eet-line);
+    --bs-link-color: var(--eet-accent);
+    --bs-link-hover-color: var(--eet-accent-hover);
+    --bs-danger-rgb: var(--eet-color-danger-rgb);
+    --bs-success-rgb: var(--eet-color-success-rgb);
+    --bs-focus-ring-color: var(--eet-focus);
 }
 
 body {
-  margin-bottom: 60px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    font: 400 .9375rem/1.5 "Segoe UI", system-ui, sans-serif;
 }
 
-.form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
-  color: var(--bs-secondary-color);
-  text-align: end;
+a {
+    color: var(--bs-link-color);
+    text-underline-offset: .18em;
 }
 
-.form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
-  text-align: start;
+a:hover {
+    color: var(--bs-link-hover-color);
+}
+
+:where(a, button, summary, input, select, textarea):focus-visible {
+    outline: 3px solid var(--eet-focus);
+    outline-offset: 3px;
+}
+
+:is(.btn, .form-control, .form-select, .form-check-input):focus-visible {
+    outline: 3px solid var(--eet-focus);
+    outline-offset: 3px;
+    box-shadow: none;
+}
+
+.eet-skip-link {
+    position: fixed;
+    inset: .65rem auto auto .65rem;
+    z-index: 20;
+    background: var(--eet-panel);
+    border-radius: .55rem;
+    padding: .5rem .85rem;
+}
+
+:is(.btn-primary, .btn-success) {
+    --bs-btn-color: var(--eet-on-accent);
+    --bs-btn-bg: var(--eet-accent);
+    --bs-btn-border-color: var(--eet-accent);
+    --bs-btn-hover-color: var(--eet-on-accent);
+    --bs-btn-hover-bg: var(--eet-accent-hover);
+    --bs-btn-hover-border-color: var(--eet-accent-hover);
+    --bs-btn-active-color: var(--eet-on-accent);
+    --bs-btn-active-bg: var(--eet-accent-hover);
+    --bs-btn-active-border-color: var(--eet-accent-hover);
+}
+
+:is(.btn-outline-primary, .btn-outline-secondary) {
+    --bs-btn-color: var(--eet-text);
+    --bs-btn-bg: var(--eet-panel);
+    --bs-btn-border-color: var(--eet-control-line);
+    --bs-btn-hover-color: var(--eet-text);
+    --bs-btn-hover-bg: var(--eet-raised);
+    --bs-btn-hover-border-color: var(--eet-control-line);
+    --bs-btn-active-color: var(--eet-text);
+    --bs-btn-active-bg: var(--eet-highlight);
+    --bs-btn-active-border-color: var(--eet-control-line);
+}
+
+.btn {
+    --bs-btn-border-radius: .65rem;
+    font-weight: 650;
+}
+
+.form-control, .form-select, .form-check-input {
+    border-color: var(--eet-control-line);
+}
+
+.form-control:focus, .form-select:focus, .form-check-input:focus {
+    border-color: var(--eet-focus);
+}
+
+.form-check-input:checked {
+    background-color: #236945;
+    border-color: var(--eet-control-line);
+}
+
+.table {
+    --bs-table-bg: transparent;
+}
+
+.alert-info {
+    --bs-alert-color: var(--eet-text);
+    --bs-alert-bg: var(--eet-highlight);
+    --bs-alert-border-color: var(--eet-accent-line);
+}
+
+.eet-wrap {
+    max-width: 76rem;
+    padding-inline: clamp(.85rem, 3.2vw, 2rem);
+    margin-inline: auto;
+}
+
+.eet-topbar {
+    background: var(--eet-chrome);
+    border-bottom: 1px solid var(--eet-line);
+}
+
+.eet-header, .eet-links, .eet-split {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .55rem;
+}
+
+.eet-header, .eet-split {
+    justify-content: space-between;
+}
+
+.eet-header {
+    min-height: 4.65rem;
+    padding-block: .6rem;
+}
+
+.eet-brand {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    color: var(--eet-text);
+    font-size: 1.05rem;
+    font-weight: 750;
+    letter-spacing: -.03em;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.eet-mark {
+    display: grid;
+    place-items: center;
+    flex: 0 0 2.2rem;
+    height: 2.2rem;
+    border-radius: .67rem;
+    color: var(--eet-on-accent);
+    background: var(--eet-accent);
+}
+
+.eet-mark > span {
+    display: grid;
+    align-items: center;
+    justify-items: end;
+    width: 1.16rem;
+    height: .85rem;
+    border: 2px solid currentColor;
+    border-radius: .22rem;
+}
+
+.eet-mark > span::after {
+    content: "";
+    width: .32rem;
+    height: .23rem;
+    border-block: 1px solid currentColor;
+    border-inline-start: 1px solid currentColor;
+    border-radius: .12rem 0 0 .12rem;
+}
+
+.eet-links .btn, .eet-quick-actions .btn, .eet-top-link {
+    min-height: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.eet-top-link {
+    padding: .48rem .75rem;
+    border: 0;
+    border-radius: .55rem;
+    background: transparent;
+    color: var(--eet-text);
+    text-decoration: none;
+}
+
+.eet-top-link:hover, .eet-top-link[aria-current="page"] {
+    background: var(--eet-raised);
+    color: var(--eet-text);
+}
+
+.eet-account {
+    position: relative;
+}
+
+.eet-account summary {
+    list-style: none;
+    gap: .55rem;
+}
+
+.eet-account summary::-webkit-details-marker {
+    display: none;
+}
+
+.eet-account summary::after {
+    content: "";
+    width: .45rem;
+    height: .45rem;
+    margin-top: -.22rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+}
+
+.eet-account-menu {
+    position: absolute;
+    z-index: 5;
+    inset: calc(100% + .4rem) 0 auto auto;
+    width: min(13.5rem, calc(100vw - 2rem));
+    padding: .4rem;
+    background: var(--eet-panel);
+    border: 1px solid var(--eet-line);
+    border-radius: .75rem;
+    box-shadow: 0 .6rem 1.65rem var(--eet-shadow);
+}
+
+.eet-account:not([open]) .eet-account-menu {
+    display: none;
+}
+
+.eet-account-menu .eet-top-link {
+    width: 100%;
+    justify-content: flex-start;
+}
+
+.eet-shell {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 13.25rem minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+    margin-block: 1rem 2rem;
+}
+
+.eet-action-panel, .eet-dashboard, .eet-content, .eet-card, .eet-example {
+    min-width: 0;
+    padding: clamp(.85rem, 2vw, 1.45rem);
+    border: 1px solid var(--eet-line);
+    border-radius: .9rem;
+}
+
+.eet-action-panel {
+    padding: .85rem;
+    background: var(--eet-chrome);
+}
+
+.eet-action-panel h2 {
+    margin: .1rem .25rem .55rem;
+    font-size: .85rem;
+    font-weight: 700;
+}
+
+.eet-quick-actions, .eet-menu {
+    display: grid;
+    gap: .4rem;
+}
+
+.eet-quick-actions .btn {
+    justify-content: flex-start;
+    font-size: .88rem;
+    text-align: left;
+}
+
+.eet-menu {
+    padding-top: .65rem;
+    border-top: 1px solid var(--eet-line);
+    margin-top: .65rem;
+}
+
+.eet-menu a {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: .44rem .55rem;
+    color: var(--eet-muted);
+    border: 1px solid transparent;
+    border-radius: .55rem;
+    font-size: .88rem;
+    text-decoration: none;
+}
+
+.eet-menu a:hover {
+    background: var(--eet-raised);
+    color: var(--eet-text);
+}
+
+.eet-menu a[aria-current="page"] {
+    background: var(--eet-highlight);
+    color: var(--eet-accent);
+    border-color: var(--eet-accent-line);
+    font-weight: 650;
+}
+
+.eet-dashboard {
+    background: var(--eet-canvas);
+}
+
+.eet-content, .eet-card, .eet-example {
+    background: var(--eet-panel);
+}
+
+.eet-content > h1, .eet-dashboard-heading h1 {
+    font-size: clamp(1.7rem, 4vw, 2.35rem);
+    font-weight: 750;
+    letter-spacing: -.05em;
+}
+
+.eet-content > h1 {
+    margin-bottom: 1rem;
+}
+
+.eet-public-content {
+    width: 100%;
+    margin-block: 1rem 2rem;
+}
+
+.eet-auth-content {
+    max-width: 34rem;
+}
+
+.eet-welcome-band {
+    background: radial-gradient(ellipse at 50% 0%, var(--eet-hero-start),
+        var(--eet-hero-mid) 55%, var(--eet-canvas));
+    border-bottom: 1px solid var(--eet-line);
+}
+
+.eet-hero {
+    padding-block: clamp(2.2rem, 6vw, 4.4rem) clamp(1.5rem, 3.7vw, 2.6rem);
+}
+
+.eet-hero-copy {
+    text-align: center;
+}
+
+.eet-hero h1 {
+    max-width: 23ch;
+    margin-inline: auto;
+    font-size: clamp(2.2rem, 6vw, 4.2rem);
+    font-weight: 750;
+    letter-spacing: -.06em;
+    line-height: 1.08;
+    text-wrap: balance;
+}
+
+.eet-hero h1 em {
+    color: var(--eet-accent);
+    font-style: normal;
+}
+
+.eet-hero-copy p {
+    max-width: 58ch;
+    margin: .85rem auto 1.1rem;
+    color: var(--eet-muted);
+    font-size: 1.04rem;
+}
+
+.eet-hero-copy .eet-links {
+    justify-content: center;
+}
+
+.eet-example {
+    max-width: 39rem;
+    margin: 1.55rem auto 0;
+    border-color: var(--eet-accent-line);
+    box-shadow: 0 1rem 2.15rem var(--eet-shadow);
+}
+
+.eet-example-content {
+    display: grid;
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    align-items: center;
+    gap: 1.1rem;
+    margin-top: .55rem;
+}
+
+.eet-example h2, .eet-card h2 {
+    font-size: 1.04rem;
+    font-weight: 700;
+    margin: 0;
+}
+
+.eet-example-summary .eet-amount {
+    color: var(--eet-accent);
+    font-size: clamp(1.8rem, 5vw, 2.35rem);
+}
+
+.eet-label, .eet-dashboard-heading p, .eet-card p {
+    color: var(--eet-muted);
+    font-size: .87rem;
+}
+
+.eet-bar {
+    margin-top: .7rem;
+    font-size: .88rem;
+}
+
+.eet-bar .eet-split {
+    gap: .2rem .55rem;
+    margin-bottom: .35rem;
+}
+
+.eet-bar span {
+    overflow-wrap: anywhere;
+}
+
+.eet-meter {
+    display: block;
+    appearance: none;
+    width: 100%;
+    height: .5rem;
+    border: 0;
+    border-radius: 10rem;
+    background: var(--eet-track);
+}
+
+.eet-meter::-webkit-meter-bar {
+    background: var(--eet-track);
+    border: 0;
+    border-radius: 10rem;
+}
+
+.eet-meter::-webkit-meter-optimum-value {
+    background: var(--eet-accent);
+    border-radius: 10rem;
+}
+
+.eet-meter::-moz-meter-bar {
+    background: var(--eet-accent);
+    border-radius: 10rem;
+}
+
+.eet-meter-secondary::-webkit-meter-optimum-value {
+    background: var(--eet-secondary);
+}
+
+.eet-meter-secondary::-moz-meter-bar {
+    background: var(--eet-secondary);
+}
+
+.eet-feature-band {
+    background: var(--eet-feature-bg);
+    padding-block: 1.1rem 1.35rem;
+}
+
+.eet-features, .eet-metrics, .eet-dashboard-charts {
+    display: grid;
+    gap: .75rem;
+    margin: 0;
+}
+
+.eet-features {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 61rem;
+    margin-inline: auto;
+    padding: 0;
+    list-style: none;
+}
+
+.eet-card p {
+    margin: .45rem 0 0;
+}
+
+.eet-dashboard-heading {
+    margin-bottom: 1rem;
+}
+
+.eet-dashboard-heading p {
+    margin-bottom: 0;
+}
+
+.eet-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-bottom: .75rem;
+}
+
+.eet-metric:first-child {
+    background: var(--eet-highlight);
+    border-color: var(--eet-accent-line);
+    color: var(--eet-accent);
+}
+
+.eet-metric dt {
+    color: var(--eet-muted);
+    min-height: 2.5em;
+    font-size: .84rem;
+    line-height: 1.25;
+}
+
+.eet-metric dd {
+    margin: .2rem 0 0;
+}
+
+.eet-amount {
+    display: block;
+    font-size: clamp(1.13rem, 2.2vw, 1.65rem);
+    font-weight: 730;
+    letter-spacing: -.035em;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.eet-dashboard-charts {
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+}
+
+.eet-dashboard-charts h2 + strong {
+    display: block;
+    margin-top: .65rem;
+    overflow-wrap: anywhere;
+}
+
+.eet-recent {
+    margin-top: .75rem;
+}
+
+.eet-recent table {
+    margin-top: .6rem;
+}
+
+.eet-recent th[scope="row"] {
+    max-width: 35ch;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.eet-footer {
+    margin-top: auto;
+    padding-block: .9rem;
+    border-top: 1px solid var(--eet-line);
+    color: var(--eet-muted);
+    font-size: .86rem;
+}
+
+.eet-footer .eet-wrap {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .4rem 1rem;
+}
+
+@media (max-width: 64rem) {
+    .eet-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .eet-metric dt {
+        min-height: 0;
+    }
+}
+
+@media (max-width: 45rem) {
+    .eet-shell {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .eet-quick-actions, .eet-menu {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 34rem) {
+    .eet-example-content, .eet-features, .eet-dashboard-charts {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }

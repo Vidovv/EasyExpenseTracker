@@ -1,60 +1,99 @@
+@{
+    var page = ViewContext.RouteData.Values["page"] as string ?? "";
+    var signedIn = User.Identity?.IsAuthenticated == true;
+    var isHome = page == "/Index";
+    var isAccount = page.StartsWith("/Account/", StringComparison.Ordinal);
+
+    string? Current(string route) => route == page ? "page" : null;
+}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pl" data-bs-theme="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - EasyExpenseTracker.Web</title>
-    <script type="importmap"></script>
+    <title>@ViewData["Title"] · EasyExpenseTracker</title>
+    <script src="~/js/theme.js" asp-append-version="true"></script>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/EasyExpenseTracker.Web.styles.css" asp-append-version="true" />
 </head>
 <body>
-    <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
-            <div class="container">
-                <a class="navbar-brand" asp-area="" asp-page="/Index">EasyExpenseTracker.Web</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
-                    <span class="navbar-toggler-icon"></span>
-                </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
-                    <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-page="/Index">Home</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-page="/Privacy">Privacy</a>
-                        </li>
-                        @if(User.Identity?.IsAuthenticated == true)
-                            {
-                                <li class="nav-item">
-                                    <a class="nav-link text-dark" asp-page="/Expenses/Index">Moje wydatki</a>
-                                </li>
-                                <li class="nav-item">
-                                    <a class="nav-link text-dark" asp-page="/Savings/Index">Cele oszczędnościowe</a>
-                                </li>
-                            }
-                            else
-                            {
-                                <li class="nav-item">
-                                    <a class="nav-link text-dark" asp-page="/Account/Register">Załóż konto</a>
-                                </li>
-                            }
-                        </ul>
-                </div>
-            </div>
-        </nav>
+    <a class="eet-skip-link visually-hidden-focusable" href="#tresc">Przejdź do treści</a>
+    <header class="eet-topbar">
+        <div class="eet-wrap eet-header">
+            <a class="eet-brand" asp-page="/Index">
+                <span class="eet-mark" aria-hidden="true"><span></span></span>
+                EasyExpenseTracker
+            </a>
+            <nav class="eet-links" aria-label="@(signedIn ? "Konto i preferencje" : "Nawigacja główna")">
+                @if (isHome && !signedIn)
+                {
+                    <a class="eet-top-link" href="#jak-dziala">Jak działa</a>
+                }
+                <partial name="_ThemeToggle" />
+                @if (signedIn)
+                {
+                    <details class="eet-account">
+                        <summary class="btn btn-outline-secondary">Konto</summary>
+                        <div class="eet-account-menu">
+                            <a class="eet-top-link" asp-page="/Account/Settings"
+                               aria-current="@Current("/Account/Settings")">Ustawienia konta</a>
+                            <form method="post" asp-page="/Index" asp-page-handler="Logout" asp-antiforgery="true">
+                                <button type="submit" class="eet-top-link">Wyloguj się</button>
+                            </form>
+                        </div>
+                    </details>
+                }
+                else
+                {
+                    <a class="btn btn-outline-secondary" asp-page="/Account/Login">Zaloguj się</a>
+                }
+            </nav>
+        </div>
     </header>
-    <div class="container">
-        <main role="main" class="pb-3">
+
+    @if (signedIn)
+    {
+        <div class="eet-wrap eet-shell">
+            <aside class="eet-action-panel" aria-labelledby="eet-actions-title">
+                <h2 id="eet-actions-title">Akcje</h2>
+                <nav aria-label="Menu aplikacji">
+                    <div class="eet-quick-actions">
+                        <a class="btn btn-primary" asp-page="/Expenses/Import" aria-current="@Current("/Expenses/Import")">Importuj wyciąg</a>
+                        <a class="btn btn-outline-secondary" asp-page="/Expenses/Create" aria-current="@Current("/Expenses/Create")">Dodaj wydatek</a>
+                    </div>
+                    <div class="eet-menu">
+                        <a asp-page="/Index" aria-current="@Current("/Index")">Pulpit</a>
+                        <a asp-page="/Expenses/BankTransactions" aria-current="@Current("/Expenses/BankTransactions")">Operacje bankowe</a>
+                        <a asp-page="/Expenses/Index" aria-current="@Current("/Expenses/Index")">Moje wydatki</a>
+                        <a asp-page="/Savings/Index" aria-current="@Current("/Savings/Index")">Cele oszczędnościowe</a>
+                        <a asp-page="/Savings/Plan" aria-current="@Current("/Savings/Plan")">Plan oszczędzania</a>
+                    </div>
+                </nav>
+            </aside>
+            <main id="tresc" tabindex="-1" class="@(isHome ? "eet-dashboard" : "eet-content")">
+                @RenderBody()
+            </main>
+        </div>
+    }
+    else if (isHome)
+    {
+        <main id="tresc" tabindex="-1">
             @RenderBody()
         </main>
-    </div>
+    }
+    else
+    {
+        <div class="eet-wrap eet-public-content @(isAccount ? "eet-auth-content" : "")">
+            <main id="tresc" tabindex="-1" class="eet-content">
+                @RenderBody()
+            </main>
+        </div>
+    }
 
-    <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2026 - EasyExpenseTracker.Web - <a asp-area="" asp-page="/Privacy">Privacy</a>
+    <footer class="eet-footer">
+        <div class="eet-wrap">
+            <span>EasyExpenseTracker</span>
+            <a asp-page="/Privacy">Prywatność</a>
         </div>
     </footer>
 

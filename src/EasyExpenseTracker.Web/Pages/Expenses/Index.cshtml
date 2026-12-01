@@ -13,9 +13,6 @@
 @using EasyExpenseTracker.Web.Pages.Expenses
 
 <h1>Moje wydatki</h1>
-<a asp-page="/Expenses/Create" class="btn btn-primary mb-3">Dodaj wydatek</a>
-<a asp-page="/Expenses/Import" class="btn btn-outline-primary mb-3">Importuj wyciąg</a>
-<a asp-page="/Expenses/BankTransactions" class="btn btn-outline-primary mb-3">Operacje bankowe</a>
 
 <form method="get" asp-page="/Expenses/Index" class="mb-3">
     <div class="d-flex flex-wrap gap-2 align-items-end">
@@ -70,31 +67,33 @@ else if (Model.Expenses.Count > 0)
         }
     </ul>
 
-    <table class="table">
-        <thead>
-            <tr>
-                <th scope="col">Data</th>
-                <th scope="col">Opis</th>
-                <th scope="col">Kategoria</th>
-                <th scope="col">Kwota</th>
-                <th scope="col">Akcje</th>
-            </tr>
-        </thead>
-
-        <tbody>
-            @foreach (var expense in Model.Expenses)
-            {
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
                 <tr>
-                    <td>@(expense.OccurredOn.ToString("dd.MM-yyyy"))</td>
-                    <td>@(expense.Description)</td>
-                    <td>@Html.DisplayFor(_ => expense.Category)</td>
-                    <td>@(expense.Amount.ToString("F2", CultureInfo.GetCultureInfo("pl-PL")))zł</td>
-                    <td>
-                        <a asp-page="/Expenses/Edit" asp-route-id="@expense.Id">Edytuj</a>
-                        <a asp-page="/Expenses/Delete" asp-route-id="@expense.Id">Usuń</a>
-                    </td>
+                    <th scope="col">Data</th>
+                    <th scope="col">Opis</th>
+                    <th scope="col">Kategoria</th>
+                    <th scope="col">Kwota</th>
+                    <th scope="col">Akcje</th>
                 </tr>
-            }
-        </tbody>
-    </table>
+            </thead>
+
+            <tbody>
+                @foreach (var expense in Model.Expenses)
+                {
+                    <tr>
+                        <td>@(expense.OccurredOn.ToString("dd.MM-yyyy"))</td>
+                        <td>@(expense.Description)</td>
+                        <td>@Html.DisplayFor(_ => expense.Category)</td>
+                        <td>@(expense.Amount.ToString("F2", CultureInfo.GetCultureInfo("pl-PL")))zł</td>
+                        <td>
+                            <a asp-page="/Expenses/Edit" asp-route-id="@expense.Id">Edytuj</a>
+                            <a asp-page="/Expenses/Delete" asp-route-id="@expense.Id">Usuń</a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
 }

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using EasyExpenseTracker.Web;
 using EasyExpenseTracker.Web.Data;
 using EasyExpenseTracker.Web.Identity;
 using EasyExpenseTracker.Web.Models;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using DashboardModel = EasyExpenseTracker.Web.Pages.IndexModel;
 
 namespace EasyExpenseTracker.IntegrationTests;
 
@@ -94,6 +96,73 @@ public sealed class PostgreSqlTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Dashboard_UsesOnlyOwnedDataAndEstimatesAfterFullMonthConfirmation()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        ApplicationSetup.AddServices(services, _database.DataSource);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
+        var clock = new DashboardClock();
+        var ownerId = Guid.NewGuid();
+        var otherId = Guid.NewGuid();
+        db.Users.AddRange(
+            new ApplicationUser { Id = ownerId, UserName = "wlasciciel-pulpitu" },
+            new ApplicationUser { Id = otherId, UserName = "drugie-konto-pulpitu" });
+
+        var credit = new BankTransaction
+        {
+            UserId = ownerId, ImportFileHash = "wyciag-testowy", ImportRowNumber = 1,
+            OccuredOn = new DateOnly(2026, 11, 3), Currency = "PLN", Amount = 100m,
+            Description = "Wpływ", BankCategory = "Wpływy"
+        };
+        db.BankTransactions.AddRange(credit, new BankTransaction
+        {
+            UserId = ownerId, ImportFileHash = credit.ImportFileHash, ImportRowNumber = 2,
+            OccuredOn = new DateOnly(2026, 11, 5), Currency = "PLN", Amount = -30m,
+            Description = "Zakupy", BankCategory = "Żywność"
+        }, new BankTransaction
+        {
+            UserId = ownerId, ImportFileHash = credit.ImportFileHash, ImportRowNumber = 3,
+            OccuredOn = new DateOnly(2026, 11, 6), Currency = "PLN", Amount = 10m,
+            Description = "Premia", BankCategory = "Wpływy", PlanningKind = BankOperationKind.OneOffIncome
+        });
+        db.SavingsGoals.Add(new SavingsGoal
+        {
+            UserId = ownerId, Name = "Kurs", TargetAmount = 100m,
+            CreatedOn = new DateOnly(2026, 11, 1), TargetDate = new DateOnly(2027, 3, 1),
+            Contributions = { new SavingsContribution { Amount = 25m, OccurredOn = new DateOnly(2026, 11, 6) } }
+        });
+        await db.SaveChangesAsync();
+
+        var dashboard = new DashboardModel(clock, signIn, db) { PageContext = PageFor(ownerId) };
+        Assert.IsType<PageResult>(await dashboard.OnGetAsync());
+        var preview = Assert.IsType<DashboardModel.StatementSummary>(dashboard.Statement);
+        Assert.Equal(80m, preview.Net);
+        Assert.Null(preview.Forecast);
+        Assert.Equal("Żywność", Assert.Single(preview.Categories).Name);
+        Assert.Equal("Zakupy", Assert.Single(preview.RecentDebits).Description);
+        Assert.Equal(0.25m, dashboard.Goal?.Progress);
+
+        db.BankStatementPeriods.Add(new BankStatementPeriod
+        {
+            StatementId = credit.Id,
+            CoveredFrom = new DateOnly(2026, 11, 1),
+            CoveredTo = new DateOnly(2026, 11, 30)
+        });
+        await db.SaveChangesAsync();
+        Assert.IsType<PageResult>(await dashboard.OnGetAsync());
+        Assert.Equal(70m, dashboard.Statement?.Forecast);
+
+        var otherDashboard = new DashboardModel(clock, signIn, db) { PageContext = PageFor(otherId) };
+        Assert.IsType<PageResult>(await otherDashboard.OnGetAsync());
+        Assert.Null(otherDashboard.Statement);
+        Assert.Null(otherDashboard.Goal);
+    }
+
+    [Fact]
     public async Task ExpenseHandlers_OnlyExposeExpensesToTheirOwner()
     {
         var services = new ServiceCollection();
@@ -152,6 +221,12 @@ public sealed class PostgreSqlTests : IAsyncLifetime
         Assert.Equal("Wydatek właściciela", saved.Description);
         Assert.Equal(10m, saved.Amount);
         Assert.Equal(ExpenseCategory.Food, saved.Category);
+    }
+
+    private sealed class DashboardClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
 
     private static PageContext PageFor(Guid userId)

@@ -71,7 +71,7 @@ public sealed class PlanModel(ApplicationDbContext db, UserManager<ApplicationUs
             .SingleOrDefaultAsync(item => item.StatementId == statement.Id && item.Statement.UserId == userId,
                 cancellation);
         Month ??= Period is { } period
-            ? SuggestedMonth(period.CoveredTo, today).ToString()
+            ? BankCalendarMonth.LatestCompletedThrough(period.CoveredTo, today).ToString()
             : statement.LastOperation.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
         if (!BankCalendarMonth.TryParse(Month, out var month))
@@ -80,30 +80,16 @@ public sealed class PlanModel(ApplicationDbContext db, UserManager<ApplicationUs
             return Page();
         }
 
-        if (Period is null || !Period.Covers(month.FirstDay, month.LastDay) || month.LastDay >= today)
+        if (!month.CanEstimateFrom(Period, today))
         {
             MonthMessage = "Do obliczeń wybierz zakończony miesiąc, którego wszystkie dni obejmuje potwierdzony zakres wyciągu.";
             return Page();
         }
 
-        var groups = await BankStatements.ForRow(db, userId, statement.Id)
-            .Where(item => item.Currency == "PLN" &&
-                item.OccuredOn >= month.FirstDay && item.OccuredOn <= month.LastDay)
-            .GroupBy(item => new
-            {
-                item.PlanningKind,
-                Category = item.BankCategory.Trim() == "" ? "Bez kategorii" : item.BankCategory.Trim()
-            })
-            .Select(group => new
-            {
-                group.Key.PlanningKind,
-                group.Key.Category,
-                Inflows = group.Sum(item => item.Amount > 0m ? item.Amount : 0m),
-                Outflows = group.Sum(item => item.Amount < 0m ? -item.Amount : 0m)
-            })
-            .ToListAsync(cancellation);
+        var operations = BankStatements.PlnForMonth(BankStatements.ForRow(db, userId, statement.Id), month);
+        var groups = await BankStatements.GroupMonthAsync(operations, cancellation);
 
-        Categories = groups.Where(group => group.PlanningKind == BankOperationKind.Regular && group.Outflows > 0m)
+        Categories = groups.Where(group => group.Kind == BankOperationKind.Regular && group.Outflows > 0m)
             .OrderByDescending(group => group.Outflows).ThenBy(group => group.Category, StringComparer.Ordinal)
             .Select(group => new CategoryDebit(group.Category, group.Outflows)).ToArray();
 
@@ -121,12 +107,7 @@ public sealed class PlanModel(ApplicationDbContext db, UserManager<ApplicationUs
         if (!ModelState.IsValid)
             return Page();
 
-        Plan = new SavingsPlan(
-            groups.Sum(group => group.Inflows - group.Outflows),
-            groups.Where(group => group.PlanningKind != BankOperationKind.OwnTransfer)
-                .Sum(group => group.Inflows - group.Outflows),
-            groups.Where(group => group.PlanningKind == BankOperationKind.OneOffIncome).Sum(group => group.Inflows),
-            reserve, reduction);
+        Plan = BankStatements.CreatePlan(groups, reserve, reduction);
 
         if (Goal is { } goal)
             BuildTimeline(goal, Plan, today);
@@ -144,14 +125,6 @@ public sealed class PlanModel(ApplicationDbContext db, UserManager<ApplicationUs
 
         ModelState.AddModelError(field, "Podaj kwotę od zera z dokładnością do groszy.");
         return 0m;
-    }
-
-    private static BankCalendarMonth SuggestedMonth(DateOnly end, DateOnly today)
-    {
-        var reference = end < today ? end : today.AddDays(-1);
-        var firstDay = new DateOnly(reference.Year, reference.Month, 1);
-        var month = new BankCalendarMonth(firstDay);
-        return reference < month.LastDay && firstDay > DateOnly.MinValue ? new(firstDay.AddMonths(-1)) : month;
     }
 
     private void BuildTimeline(SavingsGoalSummary goal, SavingsPlan plan, DateOnly today)
