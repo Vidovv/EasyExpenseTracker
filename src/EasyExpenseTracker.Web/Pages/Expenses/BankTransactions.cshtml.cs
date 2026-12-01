@@ -1,7 +1,6 @@
 using EasyExpenseTracker.Web.Data;
 using EasyExpenseTracker.Web.Identity;
-
-using System.Globalization;
+using EasyExpenseTracker.Web.Models;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -21,7 +20,7 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
 
         public sealed record TransactionRow(
             Guid Id, DateOnly Date, string Description,
-            string BankCategory, decimal Amount, string Currency);
+            string BankCategory, decimal Amount, string Currency, BankOperationKind PlanningKind);
 
         public IReadOnlyList<TransactionRow> Transactions { get; private set; } = [];
         public int PageNumber { get; private set; }
@@ -53,15 +52,14 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
 
             if (!string.IsNullOrEmpty(Month))
             {
-                if (!DateOnly.TryParseExact($"{Month}-01", "yyyy-MM-dd",
-                        CultureInfo.InvariantCulture, DateTimeStyles.None, out var firstDay))
+                if (!BankCalendarMonth.TryParse(Month, out var month))
                 {
                     ModelState.AddModelError(nameof(Month), "Wybierz poprawny miesiąc.");
                     return Page();
                 }
 
-                var lastDay = new DateOnly(firstDay.Year, firstDay.Month,
-                    DateTime.DaysInMonth(firstDay.Year, firstDay.Month));
+                var firstDay = month.FirstDay;
+                var lastDay = month.LastDay;
 
                 query = query.Where(item =>
                     item.OccuredOn >= firstDay && item.OccuredOn <= lastDay);
@@ -101,9 +99,26 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
                 .Take(PageSize)
                 .Select(item => new TransactionRow(
                     item.Id, item.OccuredOn, item.Description, item.BankCategory,
-                    item.Amount, item.Currency))
+                    item.Amount, item.Currency, item.PlanningKind))
                 .ToListAsync(cancellation);
             return Page();
+        }
+
+        public async Task<IActionResult> OnPostSetPlanningKindAsync(Guid id, BankOperationKind? kind, int p = 1)
+        {
+            if (!Guid.TryParse(users.GetUserId(User), out var userId))
+                return Challenge();
+
+            if (!ModelState.IsValid || kind is not BankOperationKind selected || !Enum.IsDefined(selected))
+                return BadRequest();
+
+            var updated = await db.BankTransactions
+                .Where(item => item.Id == id && item.UserId == userId &&
+                    (selected != BankOperationKind.OneOffIncome || item.Amount > 0m))
+                .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.PlanningKind, selected),
+                    HttpContext.RequestAborted);
+
+            return updated > 0 ? RedirectToPage(new { Month, p }) : NotFound();
         }
     }
 }

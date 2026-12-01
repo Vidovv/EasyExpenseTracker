@@ -1,6 +1,7 @@
 @page
 @model EasyExpenseTracker.Web.Pages.Expenses.BankTransactionsModel
 @using System.Globalization
+@using EasyExpenseTracker.Web.Models
 @{
     ViewData["Title"] = "Operacje bankowe";
     var culture = CultureInfo.GetCultureInfo("pl-PL");
@@ -8,6 +9,9 @@
 
 <h1>Operacje bankowe</h1>
 <a asp-page="/Expenses/Import" class="btn btn-primary mb-3">Importuj wyciąg</a>
+<a asp-page="/Savings/Plan" asp-route-Month="@Model.Month" class="btn btn-outline-primary mb-3">
+    Zaplanuj kolejny miesiąc
+</a>
 
 <form method="get" asp-page="./BankTransactions" class="mb-3">
     <label asp-for="Month" class="form-label">Miesiąc</label>
@@ -67,6 +71,7 @@ else
                     <th scope="col">Opis</th>
                     <th scope="col">Kategoria bankowa</th>
                     <th scope="col" class="text-end">Kwota</th>
+                    <th scope="col">Rodzaj w planie</th>
                     <th scope="col">Akcje</th>
                 </tr>
             </thead>
@@ -78,6 +83,22 @@ else
                         <td>@operation.Description</td>
                         <td>@operation.BankCategory</td>
                         <td class="text-end text-nowrap">@operation.Amount.ToString("N2", culture) @operation.Currency</td>
+                        <td>
+                            <form method="post" asp-page-handler="SetPlanningKind" asp-route-Month="@Model.Month"
+                                  asp-route-p="@Model.PageNumber" asp-antiforgery="true" class="d-flex gap-2">
+                                <input type="hidden" name="id" value="@operation.Id" />
+                                <select name="kind" class="form-select form-select-sm"
+                                        aria-label="@($"Rodzaj operacji: {operation.Description}")">
+                                    <option value="Regular" selected="@(operation.PlanningKind == BankOperationKind.Regular)">Zwykła</option>
+                                    <option value="OwnTransfer" selected="@(operation.PlanningKind == BankOperationKind.OwnTransfer)">Przelew własny</option>
+                                    @if (operation.Amount > 0m)
+                                    {
+                                        <option value="OneOffIncome" selected="@(operation.PlanningKind == BankOperationKind.OneOffIncome)">Wpływ jednorazowy</option>
+                                    }
+                                </select>
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Zapisz</button>
+                            </form>
+                        </td>
                         <td><a asp-page="./DeleteBankImport" asp-route-id="@operation.Id">Usuń cały wyciąg</a></td>
                     </tr>
                 }

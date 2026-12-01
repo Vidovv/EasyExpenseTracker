@@ -13,6 +13,7 @@ namespace EasyExpenseTracker.Web.Data
     {
         public DbSet<Expense> Expenses => Set<Expense>();
         public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
+        public DbSet<BankStatementPeriod> BankStatementPeriods => Set<BankStatementPeriod>();
         public DbSet<SavingsGoal> SavingsGoals => Set<SavingsGoal>();
         public DbSet<SavingsContribution> SavingsContributions => Set<SavingsContribution>();
 
@@ -44,6 +45,10 @@ namespace EasyExpenseTracker.Web.Data
 
             builder.Entity<BankTransaction>(transaction =>
             {
+                transaction.ToTable("BankTransactions", table =>
+                    table.HasCheckConstraint("CHK_BankTransactions_PlanningKind",
+                        "\"PlanningKind\" IN (0, 1) OR (\"PlanningKind\" = 2 AND \"Amount\" > 0)"));
+                transaction.Property(item => item.PlanningKind).HasDefaultValue(BankOperationKind.Regular);
                 transaction.Property(item => item.Amount).HasPrecision(12, 2);
                 transaction.Property(item => item.Currency).HasMaxLength(3);
                 transaction.Property(item => item.ImportFileHash).HasMaxLength(64);
@@ -59,6 +64,17 @@ namespace EasyExpenseTracker.Web.Data
                     item.ImportFileHash,
                     item.ImportRowNumber
                 }).IsUnique();
+            });
+
+            builder.Entity<BankStatementPeriod>(period =>
+            {
+                period.ToTable("BankStatementPeriods", table =>
+                    table.HasCheckConstraint("CHK_BankStatementPeriods_DateOrder", "\"CoveredTo\" >= \"CoveredFrom\""));
+                period.HasKey(item => item.StatementId);
+                period.HasOne(item => item.Statement)
+                    .WithOne()
+                    .HasForeignKey<BankStatementPeriod>(item => item.StatementId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             builder.Entity<SavingsGoal>(goal =>

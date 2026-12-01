@@ -9,6 +9,7 @@ namespace EasyExpenseTracker.Web.Models
         public string BankCategory { get; set; } = string.Empty;
         public decimal Amount { get; set; }
         public string Currency { get; set; } = string.Empty;
+        public BankOperationKind PlanningKind { get; set; }
         public string ImportFileHash { get; set; } = string.Empty;
         public int ImportRowNumber { get; set; }
     }

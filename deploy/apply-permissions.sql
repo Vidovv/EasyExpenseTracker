@@ -7,6 +7,11 @@ GRANT SELECT, INSERT, UPDATE ON TABLE eet."AspNetUsers" TO eet_app;
 GRANT SELECT ON TABLE eet."AspNetRoles", eet."AspNetUserRoles",
     eet."AspNetUserClaims", eet."AspNetRoleClaims" TO eet_app;
 
+GRANT SELECT ("ImportRowNumber", "PlanningKind"), UPDATE ("PlanningKind")
+    ON TABLE eet."BankTransactions" TO eet_app;
+GRANT SELECT, INSERT ON TABLE eet."BankStatementPeriods" TO eet_app;
+GRANT UPDATE ("CoveredFrom", "CoveredTo") ON TABLE eet."BankStatementPeriods" TO eet_app;
+
 GRANT SELECT, INSERT, DELETE ON TABLE eet."Expenses" TO eet_app;
 
 GRANT UPDATE ("OccurredOn", "Description", "Amount", "Category")

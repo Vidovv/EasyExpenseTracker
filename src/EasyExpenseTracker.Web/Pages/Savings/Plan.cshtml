@@ -1,0 +1,192 @@
+@page
+@using System.Globalization
+@model EasyExpenseTracker.Web.Pages.Savings.PlanModel
+@{
+    ViewData["Title"] = "Zaplanuj kolejny miesiąc";
+    var culture = CultureInfo.GetCultureInfo("pl-PL");
+    string Money(decimal value) => $"{value.ToString("N2", culture)} PLN";
+    string Forecast(EasyExpenseTracker.Web.Pages.Savings.PlanModel.Projection projection, DateOnly deadline) =>
+        projection.Date is DateOnly date
+            ? $"{date:dd.MM.yyyy} ({projection.Months:N0} mies.) · {(date <= deadline ? "w terminie" : "po terminie")}"
+            : projection.Months is null ? "Potrzebna dodatnia miesięczna wpłata" : "Termin poza zakresem kalendarza";
+}
+
+<h1>Zaplanuj kolejny miesiąc</h1>
+
+@if (Model.Statements.Count == 0)
+{
+    <p>Zaimportuj wyciąg bankowy, żeby przygotować plan.</p>
+    <a asp-page="/Expenses/Import" class="btn btn-primary">Importuj wyciąg</a>
+}
+else
+{
+    <form method="post" asp-page="./Plan" asp-antiforgery="true" class="mb-4">
+        <div class="row g-3">
+            <div class="col-md-5">
+                <label asp-for="StatementId" class="form-label">Wyciąg do obliczeń</label>
+                <select asp-for="StatementId" class="form-select">
+                    @foreach (var statement in Model.Statements)
+                    {
+                        <option value="@statement.Id">
+                            @statement.FirstOperation.ToString("dd.MM.yyyy", culture) – @statement.LastOperation.ToString("dd.MM.yyyy", culture)
+                            (@statement.Count operacji)
+                        </option>
+                    }
+                </select>
+                <span asp-validation-for="StatementId" class="text-danger"></span>
+            </div>
+            <div class="col-md-3">
+                <label asp-for="Month" class="form-label">Miesiąc</label>
+                <input asp-for="Month" type="month" class="form-control" required />
+                <span asp-validation-for="Month" class="text-danger"></span>
+            </div>
+            <div class="col-md-4">
+                <label asp-for="GoalId" class="form-label">Cel w symulacji</label>
+                <select asp-for="GoalId" class="form-select">
+                    <option value="">Bez wybranego celu</option>
+                    @foreach (var goal in Model.Goals)
+                    {
+                        <option value="@goal.Id">@goal.Name</option>
+                    }
+                </select>
+                <span asp-validation-for="GoalId" class="text-danger"></span>
+            </div>
+            <div class="col-md-4">
+                <label asp-for="Input.Reserve" class="form-label">Miesięczna rezerwa (PLN)</label>
+                <input asp-for="Input.Reserve" inputmode="decimal" class="form-control" placeholder="0,00" />
+                <span asp-validation-for="Input.Reserve" class="text-danger"></span>
+            </div>
+            <div class="col-md-4">
+                <label asp-for="Input.Category" class="form-label">Kategoria do ograniczenia</label>
+                <select asp-for="Input.Category" class="form-select">
+                    <option value="">Wybierz po przeliczeniu miesiąca</option>
+                    @foreach (var item in Model.Categories)
+                    {
+                        <option value="@item.Name">@item.Name · @Money(item.Amount)</option>
+                    }
+                </select>
+                <span asp-validation-for="Input.Category" class="text-danger"></span>
+            </div>
+            <div class="col-md-4">
+                <label asp-for="Input.Reduction" class="form-label">Miesięczna obniżka wydatków (PLN)</label>
+                <input asp-for="Input.Reduction" inputmode="decimal" class="form-control" placeholder="0,00" />
+                <span asp-validation-for="Input.Reduction" class="text-danger"></span>
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary mt-3">Przelicz plan</button>
+    </form>
+
+    @if (Model.Period is { } period)
+    {
+        <p>Potwierdzony zakres wyciągu: @period.CoveredFrom.ToString("dd.MM.yyyy", culture) – @period.CoveredTo.ToString("dd.MM.yyyy", culture).</p>
+    }
+
+    <div class="d-flex flex-wrap gap-3 mb-3">
+        <a asp-page="./StatementPeriod" asp-route-id="@Model.StatementId"
+           asp-route-Month="@Model.Month" asp-route-GoalId="@Model.GoalId">Ustaw zakres wyciągu</a>
+        <a asp-page="/Expenses/BankTransactions" asp-route-Month="@Model.Month">Oznacz operacje bankowe</a>
+    </div>
+
+    @if (Model.MonthMessage is { } message)
+    {
+        <p class="alert alert-info" role="status">@message</p>
+    }
+}
+
+@if (Model.Plan is { } plan)
+{
+    <section class="mb-4">
+        <h2 class="h4">Nadwyżka i plan wpłat</h2>
+        <p>Scenariusz zakłada powtórzenie zwykłych wpływów i wydatków z wybranego miesiąca.</p>
+        <dl class="row">
+            <dt class="col-sm-8">Bilans wyciągu za wybrany miesiąc</dt>
+            <dd class="col-sm-4" id="plan-statement-net">@Money(plan.StatementNet)</dd>
+            <dt class="col-sm-8">Bilans po pominięciu przelewów własnych</dt>
+            <dd class="col-sm-4" id="plan-external-net">@Money(plan.ExternalNet)</dd>
+            <dt class="col-sm-8">Oznaczone wpływy jednorazowe</dt>
+            <dd class="col-sm-4" id="plan-one-off">@Money(plan.OneOffIncome)</dd>
+            <dt class="col-sm-8">Przewidywana miesięczna nadwyżka</dt>
+            <dd class="col-sm-4" id="plan-recurring-surplus">@Money(plan.RecurringSurplus)</dd>
+            <dt class="col-sm-8">Kwota miesięcznie na cel po zostawieniu rezerwy</dt>
+            <dd class="col-sm-4" id="plan-base-amount">@Money(plan.BaseMonthlyAmount)</dd>
+            @if (plan.Reduction > 0m)
+            {
+                <dt class="col-sm-8">Kwota na cel po ograniczeniu wydatków na „@Model.Input.Category”</dt>
+                <dd class="col-sm-4" id="plan-adjusted-amount">@Money(plan.AdjustedMonthlyAmount)</dd>
+            }
+        </dl>
+    </section>
+
+    @if (Model.Goal is { } goal && Model.BaseProjection is { } baseline && Model.AdjustedProjection is { } adjusted)
+    {
+        <section>
+            <h2 class="h4">Droga do celu — @goal.Name</h2>
+            <p>Zapisane wpłaty: @Money(goal.SavedAmount) z @Money(goal.TargetAmount). Termin: @goal.TargetDate.ToString("dd.MM.yyyy", culture).</p>
+
+            @if (goal.RemainingAmount == 0m)
+            {
+                <p class="text-success">Cel osiągnięty.</p>
+            }
+            else
+            {
+                <dl>
+                    <dt>Szacowany termin w scenariuszu bazowym</dt>
+                    <dd id="plan-base-date">@Forecast(baseline, goal.TargetDate)</dd>
+                    @if (plan.Reduction > 0m)
+                    {
+                        <dt>Szacowany termin po ograniczeniu wydatków</dt>
+                        <dd id="plan-adjusted-date">@Forecast(adjusted, goal.TargetDate)</dd>
+                    }
+                    @if (Model.RequiredMonthlyAmount is decimal requiredAmount)
+                    {
+                        <dt>Miesięczna wpłata potrzebna do osiągnięcia celu w terminie</dt>
+                        <dd id="plan-required-amount">@Money(requiredAmount)</dd>
+                    }
+                    else
+                    {
+                        <dt>Czas do wybranego terminu</dt>
+                        <dd>Przed terminem brakuje pełnego miesiąca na kolejną planowaną wpłatę.</dd>
+                    }
+                </dl>
+
+                <div class="table-responsive">
+                    <table class="table align-middle">
+                        <caption>Szacowana kwota na celu w kolejnych miesiącach. Pełny pasek oznacza osiągnięcie celu.</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Czas</th>
+                                <th scope="col">Scenariusz bazowy</th>
+                                @if (plan.Reduction > 0m)
+                                {
+                                    <th scope="col">Po ograniczeniu wydatków</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var point in Model.Timeline)
+                            {
+                                var label = point.Month == 0 ? "Dzisiaj" : $"Za {point.Month} mies.";
+                                <tr>
+                                    <th scope="row">@label</th>
+                                    <td>
+                                        <meter min="0" max="1" value="@((point.BaseAmount / goal.TargetAmount).ToString(CultureInfo.InvariantCulture))"
+                                               aria-label="@($"Scenariusz bazowy, {label}")"></meter>
+                                        @Money(point.BaseAmount)
+                                    </td>
+                                    @if (plan.Reduction > 0m)
+                                    {
+                                        <td>
+                                            <meter min="0" max="1" value="@((point.AdjustedAmount / goal.TargetAmount).ToString(CultureInfo.InvariantCulture))"
+                                                   aria-label="@($"Po ograniczeniu wydatków, {label}")"></meter>
+                                            @Money(point.AdjustedAmount)
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+}

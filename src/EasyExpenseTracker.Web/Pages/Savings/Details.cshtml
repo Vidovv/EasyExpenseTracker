@@ -10,6 +10,7 @@
 {
     <a asp-page="./Index">Wszystkie cele</a>
     <h1 class="mt-2">@goal.Name</h1>
+    <a asp-page="./Plan" asp-route-GoalId="@goal.Id" class="btn btn-outline-primary mb-3">Zaplanuj kolejne wpłaty</a>
 
     <dl>
         <dt>Termin</dt>

@@ -1,0 +1,47 @@
+@page "{id:guid}"
+@using System.Globalization
+@model EasyExpenseTracker.Web.Pages.Savings.StatementPeriodModel
+@{
+    ViewData["Title"] = "Potwierdź zakres wyciągu";
+    var culture = CultureInfo.GetCultureInfo("pl-PL");
+}
+
+<h1>Potwierdź zakres wyciągu</h1>
+
+@if (Model.Statement is { } statement)
+{
+    <p>
+        Zaimportowane operacje z tego pliku przypadają od
+        <strong>@statement.FirstOperation.ToString("dd.MM.yyyy", culture)</strong> do
+        <strong>@statement.LastOperation.ToString("dd.MM.yyyy", culture)</strong>.
+        Wpisz okres podany na wyciągu, łącznie z dniami bez operacji.
+    </p>
+
+    <form method="post" asp-page="./StatementPeriod" asp-route-id="@statement.Id"
+          asp-route-Month="@Model.Month" asp-route-GoalId="@Model.GoalId" asp-antiforgery="true">
+        <div class="row g-3">
+            <div class="col-sm-6">
+                <label asp-for="Input.CoveredFrom" class="form-label">Okres wyciągu od</label>
+                <input asp-for="Input.CoveredFrom" type="date" class="form-control" required />
+                <span asp-validation-for="Input.CoveredFrom" class="text-danger"></span>
+            </div>
+            <div class="col-sm-6">
+                <label asp-for="Input.CoveredTo" class="form-label">Okres wyciągu do</label>
+                <input asp-for="Input.CoveredTo" type="date" class="form-control" required />
+                <span asp-validation-for="Input.CoveredTo" class="text-danger"></span>
+            </div>
+        </div>
+
+        <div class="form-check my-3">
+            <input asp-for="Input.Confirmed" class="form-check-input" />
+            <label asp-for="Input.Confirmed" class="form-check-label">
+                Potwierdzam, że wyciąg obejmuje wszystkie operacje rachunku w podanym okresie.
+            </label>
+            <div><span asp-validation-for="Input.Confirmed" class="text-danger"></span></div>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Zapisz zakres</button>
+        <a asp-page="./Plan" asp-route-StatementId="@statement.Id"
+           asp-route-Month="@Model.Month" asp-route-GoalId="@Model.GoalId" class="btn btn-outline-secondary">Wróć do planu</a>
+    </form>
+}

@@ -88,6 +88,25 @@ namespace EasyExpenseTracker.Web.Data.Migrations
                     b.ToTable("AspNetUsers", "eet");
                 });
 
+            modelBuilder.Entity("EasyExpenseTracker.Web.Models.BankStatementPeriod", b =>
+                {
+                    b.Property<Guid>("StatementId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("CoveredFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("CoveredTo")
+                        .HasColumnType("date");
+
+                    b.HasKey("StatementId");
+
+                    b.ToTable("BankStatementPeriods", "eet", t =>
+                        {
+                            t.HasCheckConstraint("CHK_BankStatementPeriods_DateOrder", "\"CoveredTo\" >= \"CoveredFrom\"");
+                        });
+                });
+
             modelBuilder.Entity("EasyExpenseTracker.Web.Models.BankTransaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -122,6 +141,11 @@ namespace EasyExpenseTracker.Web.Data.Migrations
                     b.Property<DateOnly>("OccuredOn")
                         .HasColumnType("date");
 
+                    b.Property<int>("PlanningKind")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
@@ -130,7 +154,10 @@ namespace EasyExpenseTracker.Web.Data.Migrations
                     b.HasIndex("UserId", "ImportFileHash", "ImportRowNumber")
                         .IsUnique();
 
-                    b.ToTable("BankTransactions", "eet");
+                    b.ToTable("BankTransactions", "eet", t =>
+                        {
+                            t.HasCheckConstraint("CHK_BankTransactions_PlanningKind", "\"PlanningKind\" IN (0, 1) OR (\"PlanningKind\" = 2 AND \"Amount\" > 0)");
+                        });
                 });
 
             modelBuilder.Entity("EasyExpenseTracker.Web.Models.Expense", b =>
@@ -359,6 +386,17 @@ namespace EasyExpenseTracker.Web.Data.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", "eet");
+                });
+
+            modelBuilder.Entity("EasyExpenseTracker.Web.Models.BankStatementPeriod", b =>
+                {
+                    b.HasOne("EasyExpenseTracker.Web.Models.BankTransaction", "Statement")
+                        .WithOne()
+                        .HasForeignKey("EasyExpenseTracker.Web.Models.BankStatementPeriod", "StatementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Statement");
                 });
 
             modelBuilder.Entity("EasyExpenseTracker.Web.Models.BankTransaction", b =>
