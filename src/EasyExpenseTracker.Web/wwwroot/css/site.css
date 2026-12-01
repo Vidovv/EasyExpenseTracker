@@ -586,6 +586,152 @@ a:hover {
     overflow-wrap: anywhere;
 }
 
+.eet-plan-intro {
+    max-width: 62ch;
+    color: var(--eet-muted);
+}
+
+.eet-plan-step {
+    background: var(--eet-canvas);
+    margin-block: 1rem;
+}
+
+.eet-plan-step h2 {
+    font-size: clamp(1.1rem, 2.5vw, 1.4rem);
+}
+
+.eet-plan-form, .eet-plan-results, .eet-plan-suggestions {
+    display: grid;
+    gap: .85rem;
+    margin-top: 1rem;
+}
+
+.eet-plan-form > .btn {
+    justify-self: start;
+}
+
+.eet-plan-field {
+    max-width: 24rem;
+}
+
+.eet-periods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .45rem;
+}
+
+.eet-periods .btn {
+    min-height: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+}
+
+.eet-periods .btn-check:checked + .btn {
+    background: var(--eet-highlight);
+    color: var(--eet-accent);
+    border-color: var(--eet-control-line);
+    box-shadow: inset 0 0 0 1px var(--eet-control-line);
+}
+
+.eet-periods .btn-check:focus-visible + .btn {
+    outline: 3px solid var(--eet-focus);
+    outline-offset: 3px;
+}
+
+.eet-plan-details summary {
+    width: fit-content;
+    max-width: 100%;
+    padding-block: .45rem;
+    color: var(--eet-accent);
+    cursor: pointer;
+    font-weight: 650;
+}
+
+.eet-plan-step .eet-plan-range {
+    padding: .8rem 1rem;
+    background: var(--eet-highlight);
+    border: 1px solid var(--eet-accent-line);
+    border-radius: .65rem;
+    margin-top: .9rem;
+}
+
+.eet-plan-range span {
+    display: block;
+    margin-top: .25rem;
+}
+
+.eet-plan-sources {
+    padding-inline-start: 1.15rem;
+    margin-block: .45rem 0;
+}
+
+.eet-plan-sources li {
+    margin-top: .45rem;
+}
+
+.eet-plan-sources a {
+    margin-inline-start: .45rem;
+}
+
+.eet-plan-results, .eet-plan-suggestions {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    margin-bottom: .85rem;
+}
+
+.eet-plan-stat, .eet-plan-suggestion {
+    min-width: 0;
+    padding: .85rem;
+    margin: 0;
+    border: 1px solid var(--eet-line);
+    border-radius: .7rem;
+    background: var(--eet-panel);
+    overflow-wrap: anywhere;
+}
+
+.eet-plan-stat dt {
+    color: var(--eet-muted);
+    font-size: .86rem;
+}
+
+.eet-plan-stat dd {
+    margin: .2rem 0 0;
+    color: var(--eet-accent);
+    font-size: clamp(1rem, 2.5vw, 1.35rem);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.eet-plan-suggestion {
+    display: flex;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: .4rem;
+}
+
+.eet-plan-suggestion h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.eet-plan-suggestion p {
+    flex: 1;
+    margin-bottom: .35rem;
+}
+
+.eet-plan-selected {
+    border-color: var(--eet-control-line);
+    background: var(--eet-highlight);
+}
+
+.eet-plan-breakdown dt {
+    color: var(--eet-muted);
+}
+
+.eet-plan-step .table .eet-meter {
+    min-width: 5rem;
+    margin-bottom: .25rem;
+}
+
 .eet-footer {
     margin-top: auto;
     padding-block: .9rem;

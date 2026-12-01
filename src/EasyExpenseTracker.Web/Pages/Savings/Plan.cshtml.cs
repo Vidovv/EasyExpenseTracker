@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Data;
 using EasyExpenseTracker.Web.Data;
 using EasyExpenseTracker.Web.Identity;
 using EasyExpenseTracker.Web.Models;
@@ -15,40 +15,41 @@ namespace EasyExpenseTracker.Web.Pages.Savings;
 public sealed class PlanModel(ApplicationDbContext db, UserManager<ApplicationUser> users, TimeProvider clock) : PageModel
 {
     [BindProperty(SupportsGet = true)]
-    public Guid? StatementId { get; set; }
+    public int Months { get; set; } = SavingsHistory.DefaultMonths;
 
     [BindProperty(SupportsGet = true)]
     public Guid? GoalId { get; set; }
 
-    [BindProperty(SupportsGet = true)]
-    public string? Month { get; set; }
-
     [BindProperty]
-    public ScenarioInput Input { get; set; } = new();
+    public string? Reserve { get; set; }
 
+    public IReadOnlyList<int> Periods => SavingsHistory.Periods;
     public IReadOnlyList<BankStatementChoice> Statements { get; private set; } = [];
+    public IReadOnlyList<BankStatementChoice> UnconfirmedStatements { get; private set; } = [];
     public IReadOnlyList<SavingsGoalSummary> Goals { get; private set; } = [];
-    public IReadOnlyList<CategoryDebit> Categories { get; private set; } = [];
+    public IReadOnlyList<SavingsSuggestion> Suggestions { get; private set; } = [];
     public IReadOnlyList<TimelinePoint> Timeline { get; private set; } = [];
-    public BankStatementPeriod? Period { get; private set; }
+    public HistoryPeriod? History { get; private set; }
     public SavingsGoalSummary? Goal { get; private set; }
     public SavingsPlan? Plan { get; private set; }
+    public SavingsSuggestion? AppliedSuggestion { get; private set; }
     public Projection? BaseProjection { get; private set; }
     public Projection? AdjustedProjection { get; private set; }
+    public DateOnly Today { get; private set; }
     public decimal? RequiredMonthlyAmount { get; private set; }
-    public string? MonthMessage { get; private set; }
+    public string? SuggestionMessage { get; private set; }
 
     public Task<IActionResult> OnGetAsync() => ShowPlanAsync();
     public Task<IActionResult> OnPostAsync() => ShowPlanAsync();
+    public Task<IActionResult> OnPostTryAsync(string? suggestion) => ShowPlanAsync(suggestion);
 
-    private async Task<IActionResult> ShowPlanAsync()
+    private async Task<IActionResult> ShowPlanAsync(string? suggestion = null)
     {
         if (!Guid.TryParse(users.GetUserId(User), out var userId))
             return Challenge();
 
         var cancellation = HttpContext.RequestAborted;
-        var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
-        Statements = await BankStatements.ForUser(db, userId).ToListAsync(cancellation);
+        Today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         Goals = await db.SavingsGoals.Where(item => item.UserId == userId)
             .OrderBy(item => item.TargetDate).ThenBy(item => item.Id)
             .Select(SavingsGoalSummary.Projection).ToListAsync(cancellation);
@@ -60,101 +61,75 @@ public sealed class PlanModel(ApplicationDbContext db, UserManager<ApplicationUs
                 return NotFound();
         }
 
-        var statement = StatementId is Guid statementId
-            ? Statements.SingleOrDefault(item => item.Id == statementId)
-            : Statements.FirstOrDefault();
-        if (statement is null)
-            return StatementId.HasValue ? NotFound() : Page();
-
-        StatementId = statement.Id;
-        Period = await db.BankStatementPeriods.AsNoTracking()
-            .SingleOrDefaultAsync(item => item.StatementId == statement.Id && item.Statement.UserId == userId,
-                cancellation);
-        Month ??= Period is { } period
-            ? BankCalendarMonth.LatestCompletedThrough(period.CoveredTo, today).ToString()
-            : statement.LastOperation.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-
-        if (!BankCalendarMonth.TryParse(Month, out var month))
-        {
-            ModelState.AddModelError(nameof(Month), "Wybierz poprawny miesiąc.");
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellation);
+        Statements = await BankStatements.ForUser(db, userId).ToListAsync(cancellation);
+        if (Statements.Count == 0)
             return Page();
-        }
 
-        if (!month.CanEstimateFrom(Period, today))
-        {
-            MonthMessage = "Do obliczeń wybierz zakończony miesiąc, którego wszystkie dni obejmuje potwierdzony zakres wyciągu.";
-            return Page();
-        }
+        var confirmed = await db.BankStatementPeriods.AsNoTracking()
+            .Where(item => item.Statement.UserId == userId && item.Statement.ImportRowNumber == 1)
+            .Select(item => new
+            {
+                item.StatementId,
+                Source = new SavingsHistory.Source(item.Statement.ImportFileHash, item.CoveredFrom, item.CoveredTo)
+            })
+            .ToListAsync(cancellation);
+        var confirmedIds = confirmed.Select(item => item.StatementId).ToHashSet();
+        UnconfirmedStatements = Statements.Where(item => !confirmedIds.Contains(item.Id)).ToArray();
 
-        var operations = BankStatements.PlnForMonth(BankStatements.ForRow(db, userId, statement.Id), month);
-        var groups = await BankStatements.GroupMonthAsync(operations, cancellation);
+        if (!Periods.Contains(Months))
+            ModelState.AddModelError(nameof(Months), "Wybierz jeden z dostępnych okresów.");
 
-        Categories = groups.Where(group => group.Kind == BankOperationKind.Regular && group.Outflows > 0m)
-            .OrderByDescending(group => group.Outflows).ThenBy(group => group.Category, StringComparer.Ordinal)
-            .Select(group => new CategoryDebit(group.Category, group.Outflows)).ToArray();
-
-        var reserve = ReadAmount(Input.Reserve, "Input.Reserve");
-        var reduction = ReadAmount(Input.Reduction, "Input.Reduction");
-        if (reduction > 0m)
-        {
-            var category = Categories.SingleOrDefault(item => item.Name == Input.Category);
-            if (category is null)
-                ModelState.AddModelError("Input.Category", "Wybierz kategorię wydatków do zmiany.");
-            else if (reduction > category.Amount)
-                ModelState.AddModelError("Input.Reduction", "Obniżka nie może przekraczać wydatków w tej kategorii.");
-        }
+        var reserve = 0m;
+        if (!string.IsNullOrWhiteSpace(Reserve) && !MoneyAmount.TryParseNonNegative(Reserve, out reserve))
+            ModelState.AddModelError(nameof(Reserve), "Podaj kwotę od zera z dokładnością do groszy.");
 
         if (!ModelState.IsValid)
             return Page();
 
-        Plan = BankStatements.CreatePlan(groups, reserve, reduction);
+        var window = SavingsHistory.SelectWindow(confirmed.Select(item => item.Source).ToArray(), Today, Months);
+        if (window is null)
+            return Page();
 
+        History = new(window.From, window.To, window.MonthCount);
+        var groups = await BankStatements.GroupHistoryAsync(db, userId, window, cancellation);
+        await snapshot.CommitAsync(cancellation);
+        Suggestions = SavingsSuggestions.Build(groups.Where(group => group.Kind == BankOperationKind.Regular && group.Outflows > 0m)
+            .Select(group => (group.Category, group.Outflows)), window.MonthCount);
+
+        if (!string.IsNullOrEmpty(suggestion))
+        {
+            AppliedSuggestion = Suggestions.SingleOrDefault(item => item.Category == suggestion);
+            if (AppliedSuggestion is null)
+                SuggestionMessage = "Ta propozycja jest już niedostępna. Wybierz jedną z aktualnych opcji.";
+        }
+
+        Plan = BankStatements.CreatePlan(groups, reserve, AppliedSuggestion?.Reduction ?? 0m, window.MonthCount);
         if (Goal is { } goal)
-            BuildTimeline(goal, Plan, today);
+            ProjectGoal(goal, Plan);
 
         return Page();
     }
 
-    private decimal ReadAmount(string? input, string field)
-    {
-        if (string.IsNullOrWhiteSpace(input))
-            return 0m;
-
-        if (MoneyAmount.TryParseNonNegative(input, out var parsed))
-            return parsed;
-
-        ModelState.AddModelError(field, "Podaj kwotę od zera z dokładnością do groszy.");
-        return 0m;
-    }
-
-    private void BuildTimeline(SavingsGoalSummary goal, SavingsPlan plan, DateOnly today)
+    private void ProjectGoal(SavingsGoalSummary goal, SavingsPlan plan)
     {
         var baseMonths = SavingsPlan.MonthsToGoal(goal.RemainingAmount, plan.BaseMonthlyAmount);
         var adjustedMonths = SavingsPlan.MonthsToGoal(goal.RemainingAmount, plan.AdjustedMonthlyAmount);
-        BaseProjection = new(plan.BaseMonthlyAmount, baseMonths, SavingsPlan.EstimateDate(today, baseMonths));
-        AdjustedProjection = new(plan.AdjustedMonthlyAmount, adjustedMonths, SavingsPlan.EstimateDate(today, adjustedMonths));
-        RequiredMonthlyAmount = SavingsPlan.RequiredMonthlyAmount(goal.RemainingAmount, today, goal.TargetDate);
+        BaseProjection = new(baseMonths, SavingsPlan.EstimateDate(Today, baseMonths));
+        AdjustedProjection = new(adjustedMonths, SavingsPlan.EstimateDate(Today, adjustedMonths));
+        RequiredMonthlyAmount = SavingsPlan.RequiredMonthlyAmount(goal.RemainingAmount, Today, goal.TargetDate);
 
-        var checkpoints = new SortedSet<int> { 0, 1, 3, 6, 12 };
-        if (baseMonths is > 0m and <= 120m)
-            checkpoints.Add((int)baseMonths.Value);
-        if (plan.Reduction > 0m && adjustedMonths is > 0m and <= 120m)
-            checkpoints.Add((int)adjustedMonths.Value);
+        if (goal.RemainingAmount == 0m || plan.AdjustedMonthlyAmount == 0m)
+            return;
 
+        int[] checkpoints = [0, 1, 3, 6, 12];
         Timeline = checkpoints.Select(month => new TimelinePoint(
             month,
             Math.Min(goal.TargetAmount, goal.SavedAmount + month * plan.BaseMonthlyAmount),
             Math.Min(goal.TargetAmount, goal.SavedAmount + month * plan.AdjustedMonthlyAmount))).ToArray();
     }
 
-    public sealed record CategoryDebit(string Name, decimal Amount);
-    public sealed record Projection(decimal MonthlyAmount, decimal? Months, DateOnly? Date);
+    public sealed record HistoryPeriod(DateOnly From, DateOnly To, int MonthCount);
+    public sealed record Projection(decimal? Months, DateOnly? Date);
     public sealed record TimelinePoint(int Month, decimal BaseAmount, decimal AdjustedAmount);
-
-    public sealed class ScenarioInput
-    {
-        public string? Reserve { get; set; }
-        public string? Category { get; set; }
-        public string? Reduction { get; set; }
-    }
 }

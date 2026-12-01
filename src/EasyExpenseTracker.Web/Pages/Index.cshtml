@@ -88,7 +88,7 @@ else
                 <dd class="eet-amount">@Money(statement.Debits)</dd>
             </div>
             <div class="eet-card eet-metric">
-                <dt>Przewidywana nadwyżka</dt>
+                <dt>Nadwyżka z tego wyciągu</dt>
                 <dd class="eet-amount">@(statement.Forecast is decimal forecast ? Money(forecast) : "Brak danych")</dd>
                 @if (!statement.Forecast.HasValue)
                 {

@@ -57,12 +57,45 @@ internal static class BankStatements
                 group.Sum(item => item.Amount < 0m ? -item.Amount : 0m)))
             .ToListAsync(cancellation);
 
-    public static SavingsPlan CreatePlan(IReadOnlyList<MonthGroup> groups, decimal reserve = 0m, decimal reduction = 0m) =>
+    public static async Task<IReadOnlyList<MonthGroup>> GroupHistoryAsync(
+        ApplicationDbContext db, Guid userId, SavingsHistory.Window window, CancellationToken cancellation)
+    {
+        var from = window.From;
+        var to = window.To;
+        var keys = window.DailySources.Distinct().ToArray();
+        var groups = await db.BankTransactions
+            .Where(item => item.UserId == userId && item.Currency == "PLN" &&
+                item.OccuredOn >= from && item.OccuredOn <= to && keys.Contains(item.ImportFileHash))
+            .GroupBy(item => new
+            {
+                item.ImportFileHash,
+                item.OccuredOn,
+                item.PlanningKind,
+                Category = item.BankCategory.Trim() == "" ? "Bez kategorii" : item.BankCategory.Trim()
+            })
+            .Select(group => new
+            {
+                group.Key.ImportFileHash,
+                group.Key.OccuredOn,
+                group.Key.PlanningKind,
+                group.Key.Category,
+                Inflows = group.Sum(item => item.Amount > 0m ? item.Amount : 0m),
+                Outflows = group.Sum(item => item.Amount < 0m ? -item.Amount : 0m)
+            })
+            .ToListAsync(cancellation);
+
+        return groups.Where(group => window.Uses(group.OccuredOn, group.ImportFileHash))
+            .Select(group => new MonthGroup(group.PlanningKind, group.Category, group.Inflows, group.Outflows))
+            .ToArray();
+    }
+
+    public static SavingsPlan CreatePlan(
+        IReadOnlyList<MonthGroup> groups, decimal reserve = 0m, decimal reduction = 0m, int months = 1) =>
         new(
-            groups.Sum(group => group.Inflows - group.Outflows),
+            groups.Sum(group => group.Inflows - group.Outflows) / months,
             groups.Where(group => group.Kind != BankOperationKind.OwnTransfer)
-                .Sum(group => group.Inflows - group.Outflows),
-            groups.Where(group => group.Kind == BankOperationKind.OneOffIncome).Sum(group => group.Inflows),
+                .Sum(group => group.Inflows - group.Outflows) / months,
+            groups.Where(group => group.Kind == BankOperationKind.OneOffIncome).Sum(group => group.Inflows) / months,
             reserve, reduction);
 
     public sealed record MonthGroup(BankOperationKind Kind, string Category, decimal Inflows, decimal Outflows);

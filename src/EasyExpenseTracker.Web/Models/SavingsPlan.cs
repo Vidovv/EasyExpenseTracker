@@ -4,8 +4,8 @@ public sealed record SavingsPlan(
     decimal StatementNet, decimal ExternalNet, decimal OneOffIncome, decimal Reserve, decimal Reduction)
 {
     public decimal RecurringSurplus => ExternalNet - OneOffIncome;
-    public decimal BaseMonthlyAmount => Math.Max(0m, RecurringSurplus - Reserve);
-    public decimal AdjustedMonthlyAmount => Math.Max(0m, RecurringSurplus + Reduction - Reserve);
+    public decimal BaseMonthlyAmount => decimal.Round(Math.Max(0m, RecurringSurplus - Reserve), 2);
+    public decimal AdjustedMonthlyAmount => decimal.Round(Math.Max(0m, RecurringSurplus + Reduction - Reserve), 2);
 
     public static decimal? MonthsToGoal(decimal remaining, decimal monthlyAmount)
     {

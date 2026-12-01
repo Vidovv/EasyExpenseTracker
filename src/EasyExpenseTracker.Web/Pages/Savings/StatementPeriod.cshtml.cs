@@ -24,7 +24,7 @@ public sealed class StatementPeriodModel(
     public Guid? GoalId { get; set; }
 
     [BindProperty(SupportsGet = true)]
-    public string? Month { get; set; }
+    public int? Months { get; set; }
 
     public BankStatementChoice? Statement { get; private set; }
 
@@ -84,7 +84,7 @@ public sealed class StatementPeriodModel(
                 """, HttpContext.RequestAborted);
 
             return affected > 0
-                ? RedirectToPage("./Plan", new { StatementId = id, Month, GoalId })
+                ? RedirectToPage("./Plan", new { Months, GoalId })
                 : NotFound();
         }
         catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.ForeignKeyViolation &&

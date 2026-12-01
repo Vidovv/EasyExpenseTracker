@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="EasyExpenseTracker.IntegrationTests" />
+    <InternalsVisibleTo Include="EasyExpenseTracker.UnitTests" />
   </ItemGroup>
 
 </Project>

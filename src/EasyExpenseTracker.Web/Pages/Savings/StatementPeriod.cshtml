@@ -18,7 +18,7 @@
     </p>
 
     <form method="post" asp-page="./StatementPeriod" asp-route-id="@statement.Id"
-          asp-route-Month="@Model.Month" asp-route-GoalId="@Model.GoalId" asp-antiforgery="true">
+          asp-route-Months="@Model.Months" asp-route-GoalId="@Model.GoalId" asp-antiforgery="true">
         <div class="row g-3">
             <div class="col-sm-6">
                 <label asp-for="Input.CoveredFrom" class="form-label">Okres wyciągu od</label>
@@ -41,7 +41,7 @@
         </div>
 
         <button type="submit" class="btn btn-primary">Zapisz zakres</button>
-        <a asp-page="./Plan" asp-route-StatementId="@statement.Id"
-           asp-route-Month="@Model.Month" asp-route-GoalId="@Model.GoalId" class="btn btn-outline-secondary">Wróć do planu</a>
+        <a asp-page="./Plan" asp-route-Months="@Model.Months" asp-route-GoalId="@Model.GoalId"
+           class="btn btn-outline-secondary">Wróć do planu</a>
     </form>
 }

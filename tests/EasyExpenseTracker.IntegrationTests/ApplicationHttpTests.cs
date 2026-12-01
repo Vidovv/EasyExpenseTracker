@@ -586,7 +586,7 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SavingsPlan_UsesOneCoveredStatementAndModelsCategoryReduction()
+    public async Task SavingsPlan_CombinesCoveredMonthsAndOffersAnOptionalSpendingChange()
     {
         _clock.UtcNow = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
         using var owner = CreateClient();
@@ -613,15 +613,13 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
             .Where(item => item.UserId == ownerId).ToDictionaryAsync(item => item.Description);
         var statementId = owningRows["Pensja"].Id;
         var coveragePath = $"{SavingsPath}/StatementPeriod/{statementId}";
-        var planPath = $"{SavingsPlanPath}?StatementId={statementId}&Month=2026-11";
+        const string planPath = SavingsPlanPath + "?Months=3";
 
         using var unconfirmed = await owner.GetAsync(planPath);
         Assert.Equal(HttpStatusCode.OK, unconfirmed.StatusCode);
         var unconfirmedHtml = await ReadHtmlAsync(unconfirmed);
-        Assert.Contains("potwierdzony zakres wyciągu", unconfirmedHtml);
+        Assert.Contains("Potwierdź zakres wyciągu", unconfirmedHtml);
         Assert.DoesNotContain("plan-recurring-surplus", unconfirmedHtml);
-        using var unauthorizedPlan = await other.GetAsync(planPath);
-        Assert.Equal(HttpStatusCode.NotFound, unauthorizedPlan.StatusCode);
         using var unauthorizedCoverage = await other.GetAsync(coveragePath);
         Assert.Equal(HttpStatusCode.NotFound, unauthorizedCoverage.StatusCode);
 
@@ -642,6 +640,37 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         period["Input.CoveredFrom"] = "2026-11-01";
         using var fullPeriod = await SubmitAsync(owner, coveragePath, period);
         Assert.Equal(HttpStatusCode.Redirect, fullPeriod.StatusCode);
+
+        using var limitedHistory = await owner.GetAsync(SavingsPlanPath + "?Months=24");
+        Assert.Contains("<strong>1 z 24</strong>", await ReadHtmlAsync(limitedHistory));
+
+        await ImportTestStatementAsync(owner, BankCsvHeader + "\n" + """
+            2026-09-10;Wrześniowy wpływ;Konto testowe;Wpływy;1100,00 PLN
+            2026-09-20;Wrześniowy posiłek;Konto testowe;Restauracje;-300,00 PLN
+            2026-10-10;Październikowy posiłek;Konto testowe;Restauracje;-300,00 PLN
+            """);
+        await ImportTestStatementAsync(owner, BankCsvHeader + "\n" + """
+            2026-10-10;Październikowy posiłek;Konto testowe;Restauracje;-300,00 PLN
+            2026-10-20;Październikowy wpływ;Konto testowe;Wpływy;1500,00 PLN
+            """);
+
+        var septemberId = await db.BankTransactions.Where(item =>
+            item.UserId == ownerId && item.ImportRowNumber == 1 && item.Description == "Wrześniowy wpływ")
+            .Select(item => item.Id).SingleAsync();
+        var octoberId = await db.BankTransactions.Where(item =>
+            item.UserId == ownerId && item.ImportRowNumber == 1 && item.Description == "Październikowy posiłek")
+            .Select(item => item.Id).SingleAsync();
+        foreach (var (id, from, to) in new[]
+        {
+            (septemberId, "2026-09-01", "2026-10-15"),
+            (octoberId, "2026-10-10", "2026-10-31")
+        })
+        {
+            period["Input.CoveredFrom"] = from;
+            period["Input.CoveredTo"] = to;
+            using var approval = await SubmitAsync(owner, $"{SavingsPath}/StatementPeriod/{id}", period);
+            Assert.Equal(HttpStatusCode.Redirect, approval.StatusCode);
+        }
 
         const string kindPath = BankTransactionsPath + "?handler=SetPlanningKind";
         var kindFields = new Dictionary<string, string>
@@ -666,45 +695,61 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         {
             UserId = ownerId,
             Name = "Kurs zawodowy",
-            TargetAmount = 1200m,
+            TargetAmount = 1920m,
             CreatedOn = new DateOnly(2026, 12, 1),
             TargetDate = new DateOnly(2027, 4, 1)
         };
         db.SavingsGoals.Add(goal);
         await db.SaveChangesAsync();
 
+        using var unauthorizedPlan = await other.GetAsync($"{planPath}&GoalId={goal.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, unauthorizedPlan.StatusCode);
+        using var otherPlan = await other.GetAsync(planPath);
+        Assert.DoesNotContain("plan-recurring-surplus", await ReadHtmlAsync(otherPlan));
+
         var fields = new Dictionary<string, string>
         {
-            ["StatementId"] = statementId.ToString(),
+            ["Months"] = "3",
             ["GoalId"] = goal.Id.ToString(),
-            ["Month"] = "2026-11",
-            ["Input.Reserve"] = "200,00",
-            ["Input.Category"] = "Jedzenie",
-            ["Input.Reduction"] = "100,00"
+            ["Reserve"] = "200,00"
         };
         using var result = await SubmitAsync(owner, SavingsPlanPath, fields);
         Assert.Equal(HttpStatusCode.OK, result.StatusCode);
         var html = await ReadHtmlAsync(result);
-        Assert.Contains("""id="plan-external-net">800,00 PLN</dd>""", html);
-        Assert.Contains("""id="plan-one-off">300,00 PLN</dd>""", html);
-        Assert.Contains("""id="plan-recurring-surplus">500,00 PLN</dd>""", html);
-        Assert.Contains("""id="plan-base-amount">300,00 PLN</dd>""", html);
-        Assert.Contains("""id="plan-adjusted-amount">400,00 PLN</dd>""", html);
-        Assert.Contains("""id="plan-base-date">01.04.2027 (4 mies.) · w terminie</dd>""", html);
-        Assert.Contains("""id="plan-adjusted-date">01.03.2027 (3 mies.) · w terminie</dd>""", html);
-        Assert.Contains("<meter", html);
+        Assert.Contains("<strong>3 z 3</strong>", html);
+        Assert.Contains("""id="plan-one-off">100,00 zł</dd>""", html);
+        Assert.Contains("""id="plan-recurring-surplus">833,33 zł</dd>""", html);
+        Assert.Contains("""id="plan-base-amount">633,33 zł</dd>""", html);
+        Assert.Contains("""id="plan-base-date">01.04.2027 · 4 mies.</dd>""", html);
+        Assert.Contains("""name="suggestion" value="Restauracje" """, html);
+        Assert.DoesNotContain("plan-adjusted-amount", html);
+
+        const string trySuggestion = SavingsPlanPath + "?handler=Try";
+        fields["suggestion"] = "Restauracje";
+        using var adjusted = await SubmitAsync(owner, trySuggestion, fields, SavingsPlanPath);
+        var adjustedHtml = await ReadHtmlAsync(adjusted);
+        Assert.Contains("""id="plan-adjusted-amount">653,33 zł</dd>""", adjustedHtml);
+        Assert.Contains("""id="plan-adjusted-date">01.03.2027 · 3 mies.</dd>""", adjustedHtml);
+        Assert.Contains("Zobacz postęp w kolejnych miesiącach", adjustedHtml);
         Assert.False(await db.SavingsContributions.AnyAsync());
 
-        fields["Input.Reduction"] = "401";
-        using var invalidReduction = await SubmitAsync(owner, SavingsPlanPath, fields);
+        fields["suggestion"] = "Mieszkanie";
+        using var invalidReduction = await SubmitAsync(owner, trySuggestion, fields, SavingsPlanPath);
         var invalidHtml = await ReadHtmlAsync(invalidReduction);
-        Assert.Contains("Obniżka nie może przekraczać wydatków w tej kategorii.", invalidHtml);
+        Assert.Contains("Wybierz jedną z aktualnych opcji.", invalidHtml);
+        Assert.Contains("""id="plan-base-amount">633,33 zł</dd>""", invalidHtml);
         Assert.DoesNotContain("plan-adjusted-amount", invalidHtml);
+
+        fields["Reserve"] = "1200,00";
+        using var zeroContribution = await SubmitAsync(owner, SavingsPlanPath, fields);
+        var zeroHtml = await ReadHtmlAsync(zeroContribution);
+        Assert.Contains("Potrzebna dodatnia miesięczna wpłata", zeroHtml);
+        Assert.DoesNotContain("Zobacz postęp w kolejnych miesiącach", zeroHtml);
 
         var deletePath = $"/Expenses/DeleteBankImport/{statementId}";
         using var delete = await SubmitAsync(owner, deletePath, []);
         Assert.Equal(HttpStatusCode.Redirect, delete.StatusCode);
-        Assert.False(await db.BankStatementPeriods.AnyAsync());
+        Assert.False(await db.BankStatementPeriods.AnyAsync(item => item.StatementId == statementId));
     }
 
     private static async Task<string> ReadRequestIdAsync(HttpClient client, string path)

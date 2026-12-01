@@ -2,191 +2,314 @@
 @using System.Globalization
 @model EasyExpenseTracker.Web.Pages.Savings.PlanModel
 @{
-    ViewData["Title"] = "Zaplanuj kolejny miesiąc";
+    ViewData["Title"] = "Plan oszczędzania";
     var culture = CultureInfo.GetCultureInfo("pl-PL");
-    string Money(decimal value) => $"{value.ToString("N2", culture)} PLN";
-    string Forecast(EasyExpenseTracker.Web.Pages.Savings.PlanModel.Projection projection, DateOnly deadline) =>
-        projection.Date is DateOnly date
-            ? $"{date:dd.MM.yyyy} ({projection.Months:N0} mies.) · {(date <= deadline ? "w terminie" : "po terminie")}"
-            : projection.Months is null ? "Potrzebna dodatnia miesięczna wpłata" : "Termin poza zakresem kalendarza";
+    string Money(decimal amount) => $"{amount.ToString("N2", culture)} zł";
+    string Date(DateOnly date) => date.ToString("dd.MM.yyyy", culture);
+    string Period(int months) => months switch
+    {
+        1 => "Ostatni miesiąc",
+        3 => "3 miesiące",
+        6 => "Pół roku",
+        12 => "Rok",
+        _ => "2 lata"
+    };
+    string Estimate(EasyExpenseTracker.Web.Pages.Savings.PlanModel.Projection projection) =>
+        projection.Date is DateOnly date ? $"{Date(date)} · {projection.Months:N0} mies."
+        : projection.Months is null ? "Potrzebna dodatnia miesięczna wpłata" : "Termin poza zakresem kalendarza";
 }
 
-<h1>Zaplanuj kolejny miesiąc</h1>
+<h1>Plan oszczędzania</h1>
+<p class="eet-plan-intro">Sprawdź, ile średnio zostaje Ci w miesiącu, wybierz wydatek do ograniczenia i zobacz, kiedy możesz osiągnąć swój cel.</p>
 
 @if (Model.Statements.Count == 0)
 {
-    <p>Zaimportuj wyciąg bankowy, żeby przygotować plan.</p>
-    <a asp-page="/Expenses/Import" class="btn btn-primary">Importuj wyciąg</a>
+    <section class="eet-card eet-plan-step">
+        <h2>Zaimportuj pierwszy wyciąg</h2>
+        <p>Po imporcie aplikacja odnajdzie pełne miesiące na podstawie potwierdzonych zakresów wyciągów.</p>
+        <a asp-page="/Expenses/Import" class="btn btn-primary mt-3">Importuj wyciąg</a>
+    </section>
 }
 else
 {
-    <form method="post" asp-page="./Plan" asp-antiforgery="true" class="mb-4">
-        <div class="row g-3">
-            <div class="col-md-5">
-                <label asp-for="StatementId" class="form-label">Wyciąg do obliczeń</label>
-                <select asp-for="StatementId" class="form-select">
-                    @foreach (var statement in Model.Statements)
+    <section class="eet-card eet-plan-step" aria-labelledby="plan-period-title">
+        <h2 id="plan-period-title">1. Wybierz okres</h2>
+        <p>Plan korzysta z ostatnich pełnych miesięcy dostępnych w Twojej historii.</p>
+        <form method="post" asp-page="./Plan" asp-fragment="plan-result" asp-antiforgery="true" class="eet-plan-form">
+            <fieldset>
+                <legend class="form-label">Ile historii uwzględnić?</legend>
+                <div class="eet-periods">
+                    @foreach (var months in Model.Periods)
                     {
-                        <option value="@statement.Id">
-                            @statement.FirstOperation.ToString("dd.MM.yyyy", culture) – @statement.LastOperation.ToString("dd.MM.yyyy", culture)
-                            (@statement.Count operacji)
-                        </option>
+                        var id = $"plan-months-{months}";
+                        <div>
+                            <input asp-for="Months" type="radio" id="@id" value="@months" class="btn-check" />
+                            <label for="@id" class="btn btn-outline-secondary">@Period(months)</label>
+                        </div>
                     }
-                </select>
-                <span asp-validation-for="StatementId" class="text-danger"></span>
-            </div>
-            <div class="col-md-3">
-                <label asp-for="Month" class="form-label">Miesiąc</label>
-                <input asp-for="Month" type="month" class="form-control" required />
-                <span asp-validation-for="Month" class="text-danger"></span>
-            </div>
-            <div class="col-md-4">
-                <label asp-for="GoalId" class="form-label">Cel w symulacji</label>
-                <select asp-for="GoalId" class="form-select">
-                    <option value="">Bez wybranego celu</option>
-                    @foreach (var goal in Model.Goals)
-                    {
-                        <option value="@goal.Id">@goal.Name</option>
-                    }
-                </select>
-                <span asp-validation-for="GoalId" class="text-danger"></span>
-            </div>
-            <div class="col-md-4">
-                <label asp-for="Input.Reserve" class="form-label">Miesięczna rezerwa (PLN)</label>
-                <input asp-for="Input.Reserve" inputmode="decimal" class="form-control" placeholder="0,00" />
-                <span asp-validation-for="Input.Reserve" class="text-danger"></span>
-            </div>
-            <div class="col-md-4">
-                <label asp-for="Input.Category" class="form-label">Kategoria do ograniczenia</label>
-                <select asp-for="Input.Category" class="form-select">
-                    <option value="">Wybierz po przeliczeniu miesiąca</option>
-                    @foreach (var item in Model.Categories)
-                    {
-                        <option value="@item.Name">@item.Name · @Money(item.Amount)</option>
-                    }
-                </select>
-                <span asp-validation-for="Input.Category" class="text-danger"></span>
-            </div>
-            <div class="col-md-4">
-                <label asp-for="Input.Reduction" class="form-label">Miesięczna obniżka wydatków (PLN)</label>
-                <input asp-for="Input.Reduction" inputmode="decimal" class="form-control" placeholder="0,00" />
-                <span asp-validation-for="Input.Reduction" class="text-danger"></span>
-            </div>
-        </div>
-        <button type="submit" class="btn btn-primary mt-3">Przelicz plan</button>
-    </form>
+                </div>
+                <span asp-validation-for="Months" class="text-danger"></span>
+            </fieldset>
 
-    @if (Model.Period is { } period)
-    {
-        <p>Potwierdzony zakres wyciągu: @period.CoveredFrom.ToString("dd.MM.yyyy", culture) – @period.CoveredTo.ToString("dd.MM.yyyy", culture).</p>
-    }
+            @if (Model.Goals.Count != 0)
+            {
+                <div class="eet-plan-field">
+                    <label asp-for="GoalId" class="form-label">Cel do porównania</label>
+                    <select asp-for="GoalId" class="form-select">
+                        <option value="">Bez wybranego celu</option>
+                        @foreach (var goal in Model.Goals)
+                        {
+                            <option value="@goal.Id">@goal.Name</option>
+                        }
+                    </select>
+                    <span asp-validation-for="GoalId" class="text-danger"></span>
+                </div>
+            }
 
-    <div class="d-flex flex-wrap gap-3 mb-3">
-        <a asp-page="./StatementPeriod" asp-route-id="@Model.StatementId"
-           asp-route-Month="@Model.Month" asp-route-GoalId="@Model.GoalId">Ustaw zakres wyciągu</a>
-        <a asp-page="/Expenses/BankTransactions" asp-route-Month="@Model.Month">Oznacz operacje bankowe</a>
-    </div>
+            <details class="eet-plan-details" open="@(!string.IsNullOrWhiteSpace(Model.Reserve) || !ViewData.ModelState.IsValid)">
+                <summary>Ustaw rezerwę na nieprzewidziane wydatki</summary>
+                <div class="eet-plan-field mt-2">
+                    <label asp-for="Reserve" class="form-label">Ile zostawić co miesiąc (zł)?</label>
+                    <input asp-for="Reserve" inputmode="decimal" class="form-control" placeholder="0,00" />
+                    <span asp-validation-for="Reserve" class="text-danger"></span>
+                </div>
+            </details>
+            <button type="submit" class="btn btn-primary">Pokaż plan</button>
+        </form>
 
-    @if (Model.MonthMessage is { } message)
-    {
-        <p class="alert alert-info" role="status">@message</p>
-    }
+        @if (Model.History is { } history)
+        {
+            <p class="eet-plan-range" id="plan-result" tabindex="-1">
+                Pełne miesiące w obliczeniach <strong>@history.MonthCount z @Model.Months</strong>
+                · @Date(history.From) – @Date(history.To).
+                @if (history.MonthCount < Model.Months)
+                {
+                    <span>Dodaj lub potwierdź wyciągi obejmujące brakujące dni.</span>
+                }
+            </p>
+        }
+        else if (ViewData.ModelState.IsValid)
+        {
+            <div class="alert alert-info mt-3 mb-0" id="plan-result" tabindex="-1">
+                @if (Model.UnconfirmedStatements.FirstOrDefault() is { } unconfirmed)
+                {
+                    <p class="mb-2">Potwierdź zakres wyciągu, aby plan mógł znaleźć pełny zakończony miesiąc.</p>
+                    <a asp-page="./StatementPeriod" asp-route-id="@unconfirmed.Id" asp-route-Months="@Model.Months"
+                       asp-route-GoalId="@Model.GoalId" class="btn btn-outline-primary">Potwierdź zakres wyciągu</a>
+                }
+                else
+                {
+                    <p class="mb-2">Potwierdzone wyciągi obejmują części miesięcy. Zaimportuj wyciąg obejmujący pozostałe dni pełnego miesiąca.</p>
+                    <a asp-page="/Expenses/Import" class="btn btn-outline-primary">Importuj wyciąg</a>
+                }
+            </div>
+        }
+
+        <details class="eet-plan-details mt-3">
+            <summary>Sprawdź zakresy wyciągów</summary>
+            <p>Potwierdź zakresy wyciągów z tego samego rachunku. Gdy pliki się nakładają, dla danego dnia używamy wyciągu z najpóźniejszą datą końca.</p>
+            <ul class="eet-plan-sources">
+                @foreach (var statement in Model.Statements)
+                {
+                    var needsConfirmation = Model.UnconfirmedStatements.Contains(statement);
+                    <li>
+                        <span>Operacje @Date(statement.FirstOperation) – @Date(statement.LastOperation)</span>
+                        <a asp-page="./StatementPeriod" asp-route-id="@statement.Id" asp-route-Months="@Model.Months"
+                           asp-route-GoalId="@Model.GoalId">@(needsConfirmation ? "Potwierdź zakres" : "Edytuj zakres")</a>
+                    </li>
+                }
+            </ul>
+        </details>
+    </section>
 }
 
 @if (Model.Plan is { } plan)
 {
-    <section class="mb-4">
-        <h2 class="h4">Nadwyżka i plan wpłat</h2>
-        <p>Scenariusz zakłada powtórzenie zwykłych wpływów i wydatków z wybranego miesiąca.</p>
-        <dl class="row">
-            <dt class="col-sm-8">Bilans wyciągu za wybrany miesiąc</dt>
-            <dd class="col-sm-4" id="plan-statement-net">@Money(plan.StatementNet)</dd>
-            <dt class="col-sm-8">Bilans po pominięciu przelewów własnych</dt>
-            <dd class="col-sm-4" id="plan-external-net">@Money(plan.ExternalNet)</dd>
-            <dt class="col-sm-8">Oznaczone wpływy jednorazowe</dt>
-            <dd class="col-sm-4" id="plan-one-off">@Money(plan.OneOffIncome)</dd>
-            <dt class="col-sm-8">Przewidywana miesięczna nadwyżka</dt>
-            <dd class="col-sm-4" id="plan-recurring-surplus">@Money(plan.RecurringSurplus)</dd>
-            <dt class="col-sm-8">Kwota miesięcznie na cel po zostawieniu rezerwy</dt>
-            <dd class="col-sm-4" id="plan-base-amount">@Money(plan.BaseMonthlyAmount)</dd>
-            @if (plan.Reduction > 0m)
+    var gapBeforeSaving = plan.Reserve - plan.RecurringSurplus - plan.Reduction;
+    <section class="eet-card eet-plan-step" aria-labelledby="plan-suggestions-title">
+        <h2 id="plan-suggestions-title">2. Sprawdź propozycje oszczędności</h2>
+        <div class="eet-plan-results">
+            <dl class="eet-plan-stat">
+                <dt>Średnio zostaje w miesiącu</dt>
+                <dd id="plan-recurring-surplus">@Money(plan.RecurringSurplus)</dd>
+            </dl>
+            <dl class="eet-plan-stat">
+                <dt>Na cel po odłożeniu rezerwy</dt>
+                <dd id="plan-base-amount">@Money(plan.BaseMonthlyAmount)</dd>
+            </dl>
+            @if (Model.AppliedSuggestion is not null)
             {
-                <dt class="col-sm-8">Kwota na cel po ograniczeniu wydatków na „@Model.Input.Category”</dt>
-                <dd class="col-sm-4" id="plan-adjusted-amount">@Money(plan.AdjustedMonthlyAmount)</dd>
+                <dl class="eet-plan-stat">
+                    <dt>Na cel po zmianie wydatków</dt>
+                    <dd id="plan-adjusted-amount">@Money(plan.AdjustedMonthlyAmount)</dd>
+                </dl>
             }
-        </dl>
+        </div>
+
+        @if (gapBeforeSaving > 0m)
+        {
+            <p class="alert alert-info mb-3">
+                W tym scenariuszu brakuje <strong>@Money(gapBeforeSaving) miesięcznie</strong> na pokrycie wydatków i rezerwy. Kolejna oszczędność najpierw zmniejszy ten niedobór.
+            </p>
+        }
+
+        <details class="eet-plan-details">
+            <summary>Zobacz, jak powstały kwoty</summary>
+            <dl class="eet-plan-breakdown">
+                <dt>Średni bilans wyciągów</dt>
+                <dd id="plan-statement-net">@Money(plan.StatementNet)</dd>
+                <dt>Średni bilans po pominięciu przelewów własnych</dt>
+                <dd id="plan-external-net">@Money(plan.ExternalNet)</dd>
+                <dt>Średnie wpływy oznaczone jako jednorazowe</dt>
+                <dd id="plan-one-off">@Money(plan.OneOffIncome)</dd>
+                <dt>Ustawiona rezerwa miesięczna</dt>
+                <dd>@Money(plan.Reserve)</dd>
+            </dl>
+            <a asp-page="/Expenses/BankTransactions">Sprawdź oznaczenia operacji</a>
+        </details>
+
+        @if (Model.SuggestionMessage is { } message)
+        {
+            <p class="alert alert-info mt-3" role="status">@message</p>
+        }
+
+        @if (Model.Suggestions.Count == 0)
+        {
+            <p class="mt-3">W tym okresie brak rozpoznanych wydatków takich jak restauracje, rozrywka czy subskrypcje. Zacznij od <a asp-page="/Expenses/BankTransactions">przeglądu operacji</a>.</p>
+        }
+        else
+        {
+            <p class="mt-3">Wypróbuj jedną propozycję. Każda symuluje ograniczenie średnich wydatków w danej kategorii o 10%.</p>
+            <form method="post" asp-page="./Plan" asp-page-handler="Try" asp-fragment="plan-comparison" asp-antiforgery="true">
+                <input type="hidden" name="Months" value="@Model.Months" />
+                <input type="hidden" name="GoalId" value="@Model.GoalId" />
+                <input type="hidden" name="Reserve" value="@Model.Reserve" />
+                <div class="eet-plan-suggestions">
+                    @foreach (var item in Model.Suggestions)
+                    {
+                        var selected = Model.AppliedSuggestion == item;
+                        <article class="eet-plan-suggestion @(selected ? "eet-plan-selected" : "")">
+                            <h3>@item.Category</h3>
+                            <span class="eet-label">Średnie wydatki @Money(item.MonthlyAverage) / mies.</span>
+                            <p>@item.Action</p>
+                            <button type="submit" name="suggestion" value="@item.Category" class="btn btn-outline-primary"
+                                    aria-label="@($"{(selected ? "Wybrano" : "Wypróbuj")} −{Money(item.Reduction)} miesięcznie w kategorii {item.Category}")">
+                                @(selected ? "Wybrano" : "Wypróbuj") −@Money(item.Reduction)
+                            </button>
+                        </article>
+                    }
+                </div>
+                @if (Model.AppliedSuggestion is not null)
+                {
+                    <button type="submit" name="suggestion" value="" class="eet-top-link mt-2">Wróć do planu bez tej zmiany</button>
+                }
+            </form>
+        }
     </section>
 
-    @if (Model.Goal is { } goal && Model.BaseProjection is { } baseline && Model.AdjustedProjection is { } adjusted)
-    {
-        <section>
-            <h2 class="h4">Droga do celu — @goal.Name</h2>
-            <p>Zapisane wpłaty: @Money(goal.SavedAmount) z @Money(goal.TargetAmount). Termin: @goal.TargetDate.ToString("dd.MM.yyyy", culture).</p>
-
+    <section class="eet-card eet-plan-step" id="plan-comparison" aria-labelledby="plan-goal-title" tabindex="-1">
+        <h2 id="plan-goal-title">3. Zobacz drogę do celu</h2>
+        @if (Model.Goal is { } goal && Model.BaseProjection is { } baseline && Model.AdjustedProjection is { } adjusted)
+        {
+            <p><strong>@goal.Name</strong> · Termin @Date(goal.TargetDate)</p>
+            <div class="eet-bar">
+                <div class="eet-split"><span>Odłożono @Money(goal.SavedAmount) z @Money(goal.TargetAmount)</span><strong>@goal.Progress.ToString("P0", culture)</strong></div>
+                <meter class="eet-meter" min="0" max="1" value="@goal.Progress.ToString(CultureInfo.InvariantCulture)" aria-hidden="true"></meter>
+            </div>
             @if (goal.RemainingAmount == 0m)
             {
-                <p class="text-success">Cel osiągnięty.</p>
+                <p class="text-success mt-3">Cel osiągnięty.</p>
             }
             else
             {
-                <dl>
-                    <dt>Szacowany termin w scenariuszu bazowym</dt>
-                    <dd id="plan-base-date">@Forecast(baseline, goal.TargetDate)</dd>
-                    @if (plan.Reduction > 0m)
+                <p class="mt-3">Do odłożenia zostało <strong>@Money(goal.RemainingAmount)</strong>.</p>
+                <div class="eet-plan-results">
+                    <dl class="eet-plan-stat">
+                        <dt>Przy obecnych wydatkach</dt>
+                        <dd id="plan-base-date">@Estimate(baseline)</dd>
+                    </dl>
+                    @if (Model.AppliedSuggestion is { } change)
                     {
-                        <dt>Szacowany termin po ograniczeniu wydatków</dt>
-                        <dd id="plan-adjusted-date">@Forecast(adjusted, goal.TargetDate)</dd>
+                        <dl class="eet-plan-stat">
+                            <dt>Po ograniczeniu wydatków w kategorii @change.Category</dt>
+                            <dd id="plan-adjusted-date">@Estimate(adjusted)</dd>
+                        </dl>
                     }
-                    @if (Model.RequiredMonthlyAmount is decimal requiredAmount)
-                    {
-                        <dt>Miesięczna wpłata potrzebna do osiągnięcia celu w terminie</dt>
-                        <dd id="plan-required-amount">@Money(requiredAmount)</dd>
-                    }
-                    else
-                    {
-                        <dt>Czas do wybranego terminu</dt>
-                        <dd>Przed terminem brakuje pełnego miesiąca na kolejną planowaną wpłatę.</dd>
-                    }
-                </dl>
-
-                <div class="table-responsive">
-                    <table class="table align-middle">
-                        <caption>Szacowana kwota na celu w kolejnych miesiącach. Pełny pasek oznacza osiągnięcie celu.</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Czas</th>
-                                <th scope="col">Scenariusz bazowy</th>
-                                @if (plan.Reduction > 0m)
-                                {
-                                    <th scope="col">Po ograniczeniu wydatków</th>
-                                }
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var point in Model.Timeline)
-                            {
-                                var label = point.Month == 0 ? "Dzisiaj" : $"Za {point.Month} mies.";
-                                <tr>
-                                    <th scope="row">@label</th>
-                                    <td>
-                                        <meter min="0" max="1" value="@((point.BaseAmount / goal.TargetAmount).ToString(CultureInfo.InvariantCulture))"
-                                               aria-label="@($"Scenariusz bazowy, {label}")"></meter>
-                                        @Money(point.BaseAmount)
-                                    </td>
-                                    @if (plan.Reduction > 0m)
-                                    {
-                                        <td>
-                                            <meter min="0" max="1" value="@((point.AdjustedAmount / goal.TargetAmount).ToString(CultureInfo.InvariantCulture))"
-                                                   aria-label="@($"Po ograniczeniu wydatków, {label}")"></meter>
-                                            @Money(point.AdjustedAmount)
-                                        </td>
-                                    }
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
                 </div>
+
+                @if (Model.RequiredMonthlyAmount is decimal required)
+                {
+                    var remainingGap = Math.Max(0m, required - plan.AdjustedMonthlyAmount);
+                    <p class="mt-3">
+                        Do wybranej daty potrzebujesz <strong id="plan-required-amount">@Money(required)</strong> miesięcznie.
+                        @if (remainingGap > 0m)
+                        {
+                            <span>W tym scenariuszu brakuje jeszcze @Money(remainingGap) miesięcznie.</span>
+                        }
+                        else
+                        {
+                            <span>Ten scenariusz pozwala zdążyć w terminie.</span>
+                        }
+                    </p>
+                }
+                else
+                {
+                    <p class="mt-3">Termin celu jest za blisko lub już minął. Porównaj go z szacowaną datą powyżej.</p>
+                }
+
+                @if (Model.Timeline.Count > 0)
+                {
+                    <details class="eet-plan-details mt-3">
+                        <summary>Zobacz postęp w kolejnych miesiącach</summary>
+                        <div class="table-responsive">
+                            <table class="table align-middle mt-2">
+                                <caption>Szacowana kwota odłożona na cel</caption>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Czas</th>
+                                        <th scope="col">Przy obecnych wydatkach</th>
+                                        @if (Model.AppliedSuggestion is not null)
+                                        {
+                                            <th scope="col">Po zmianie wydatków</th>
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var point in Model.Timeline)
+                                    {
+                                        <tr>
+                                            <th scope="row">@(point.Month == 0 ? "Dzisiaj" : $"Za {point.Month} mies.")</th>
+                                            <td>
+                                                <meter class="eet-meter" min="0" max="1" value="@((point.BaseAmount / goal.TargetAmount).ToString(CultureInfo.InvariantCulture))" aria-hidden="true"></meter>
+                                                @Money(point.BaseAmount)
+                                            </td>
+                                            @if (Model.AppliedSuggestion is not null)
+                                            {
+                                                <td>
+                                                    <meter class="eet-meter eet-meter-secondary" min="0" max="1" value="@((point.AdjustedAmount / goal.TargetAmount).ToString(CultureInfo.InvariantCulture))" aria-hidden="true"></meter>
+                                                    @Money(point.AdjustedAmount)
+                                                </td>
+                                            }
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                }
+                else
+                {
+                    <p class="mt-3">Zacznij od znalezienia kwoty, którą możesz odkładać co miesiąc. Wypróbuj propozycję wyżej lub przejrzyj operacje bankowe.</p>
+                }
             }
-        </section>
-    }
+        }
+        else if (Model.Goals.Count != 0)
+        {
+            <p><a href="#GoalId">Wybierz cel w kroku 1</a> i kliknij <strong>Pokaż plan</strong>, aby zobaczyć szacowany termin.</p>
+        }
+        else
+        {
+            <p><a asp-page="./Index">Dodaj cel oszczędnościowy</a>, aby porównać daty osiągnięcia celu.</p>
+        }
+    </section>
 }
