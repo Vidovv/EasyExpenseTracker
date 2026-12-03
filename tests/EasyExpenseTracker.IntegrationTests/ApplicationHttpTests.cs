@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
+using Npgsql;
 
 namespace EasyExpenseTracker.IntegrationTests;
 
@@ -44,10 +45,12 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     private readonly CapturedLogs _logs = new();
     private readonly TestClock _clock = new();
     private WebApplication? _app;
+    private NpgsqlDataSource? _applicationDataSource;
 
     public async Task InitializeAsync()
     {
         await _database.StartAsync();
+        _applicationDataSource = await _database.CreateApplicationDataSourceAsync();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             ApplicationName = typeof(ApplicationSetup).Assembly.GetName().Name,
@@ -60,7 +63,7 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         builder.Logging.AddProvider(_logs);
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddSingleton<TimeProvider>(_clock);
-        ApplicationSetup.AddServices(builder.Services, _database.DataSource);
+        ApplicationSetup.AddServices(builder.Services, _applicationDataSource);
         builder.Services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme,
             options => options.TimeProvider = _clock);
 
@@ -80,7 +83,15 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         }
         finally
         {
-            await _database.DisposeAsync();
+            try
+            {
+                if (_applicationDataSource is not null)
+                    await _applicationDataSource.DisposeAsync();
+            }
+            finally
+            {
+                await _database.DisposeAsync();
+            }
         }
     }
 
@@ -594,14 +605,8 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         await RegisterAndSignInAsync(owner);
         await RegisterAndSignInAsync(other, "drugie-konto@example.test");
 
-        const string statement = BankCsvHeader + "\n" + """
-            2026-11-04;Pensja;Konto testowe;Wpływy;4200,00 PLN
-            2026-11-12;Premia;Konto testowe;Wpływy;300,00 PLN
-            2026-11-16;Rachunki;Konto testowe;Mieszkanie;-3300,00 PLN
-            2026-11-17;Zakupy;Konto testowe;Jedzenie;-400,00 PLN
-            2026-11-18;Przelew przychodzący;Konto testowe;Przelewy;700,00 PLN
-            2026-11-20;Przelew wychodzący;Konto testowe;Przelewy;-200,00 PLN
-            """;
+        var statementPath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "PlanListopad.csv");
+        var statement = await File.ReadAllTextAsync(statementPath);
         await ImportTestStatementAsync(owner, statement);
         await ImportTestStatementAsync(owner, BankCsvHeader + "\n" +
             "2026-11-25;Inny plik z tego miesiąca;Konto testowe;Wpływy;9000,00 PLN");

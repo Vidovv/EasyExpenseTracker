@@ -31,5 +31,3 @@ GRANT SELECT ("UserId", "ImportFileHash", "Id", "OccuredOn",
 GRANT SELECT ("OccuredOn", "Amount", "Currency")
     ON TABLE eet."BankTransactions" TO eet_reader;
 
-GRANT SELECT, INSERT ON TABLE eet."SavingsGoals", eet."SavingsContributions" TO eet_app;
-

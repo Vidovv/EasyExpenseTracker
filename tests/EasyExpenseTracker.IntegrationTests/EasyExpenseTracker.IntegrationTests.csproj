@@ -24,4 +24,9 @@
     <ProjectReference Include="..\..\src\EasyExpenseTracker.Web\EasyExpenseTracker.Web.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\..\demo\PlanListopad.csv" Link="Fixtures\PlanListopad.csv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\deploy\apply-permissions.sql" Link="Fixtures\apply-permissions.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
