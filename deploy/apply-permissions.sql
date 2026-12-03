@@ -17,6 +17,9 @@ GRANT SELECT, INSERT, DELETE ON TABLE eet."Expenses" TO eet_app;
 GRANT UPDATE ("OccurredOn", "Description", "Amount", "Category")
     ON TABLE eet."Expenses" TO eet_app;
 
+GRANT SELECT, INSERT ON TABLE eet."SavingsGoals", eet."SavingsContributions"
+    TO eet_app;
+
 GRANT SELECT ON TABLE eet."AspNetRoles", eet."Expenses" TO eet_reader;
 
 GRANT SELECT ("Id", "UserName", "EmailConfirmed")

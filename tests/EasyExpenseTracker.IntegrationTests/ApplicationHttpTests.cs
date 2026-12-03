@@ -605,8 +605,14 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         await RegisterAndSignInAsync(owner);
         await RegisterAndSignInAsync(other, "drugie-konto@example.test");
 
-        var statementPath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "PlanListopad.csv");
-        var statement = await File.ReadAllTextAsync(statementPath);
+        const string statement = BankCsvHeader + "\n" + """
+            2026-11-04;Pensja;Konto testowe;Wpływy;4200,00 PLN
+            2026-11-12;Premia;Konto testowe;Wpływy;300,00 PLN
+            2026-11-16;Rachunki;Konto testowe;Mieszkanie;-3300,00 PLN
+            2026-11-17;Zakupy;Konto testowe;Jedzenie;-400,00 PLN
+            2026-11-18;Przelew przychodzący;Konto testowe;Przelewy;700,00 PLN
+            2026-11-20;Przelew wychodzący;Konto testowe;Przelewy;-200,00 PLN
+            """;
         await ImportTestStatementAsync(owner, statement);
         await ImportTestStatementAsync(owner, BankCsvHeader + "\n" +
             "2026-11-25;Inny plik z tego miesiąca;Konto testowe;Wpływy;9000,00 PLN");

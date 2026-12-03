@@ -22,7 +22,6 @@
 /artifacts/
 *.log
 *.csv
-!/demo/PlanListopad.csv
 *.db
 *.db-shm
 *.db-wal
