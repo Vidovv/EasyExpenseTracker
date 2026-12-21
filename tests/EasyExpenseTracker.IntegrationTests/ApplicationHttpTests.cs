@@ -118,14 +118,29 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         Assert.Equal(SameSiteMode.Lax, authCookie.SameSite);
         Assert.Null(authCookie.Expires);
 
+        using var otherSession = CreateClient();
+        using var secondLogin = await SubmitAsync(otherSession, LoginPath, AccountFields(Email, password));
+        Assert.Equal(HttpStatusCode.Redirect, secondLogin.StatusCode);
+
         using var authenticated = await client.GetAsync(ExpensesPath);
         Assert.Equal(HttpStatusCode.OK, authenticated.StatusCode);
+
+        using var previousSession = CreateClient();
+        previousSession.DefaultRequestHeaders.Add("Cookie", $"{authCookie.Name}={authCookie.Value}");
+        using var beforeLogout = await previousSession.GetAsync(ExpensesPath);
+        Assert.Equal(HttpStatusCode.OK, beforeLogout.StatusCode);
 
         using var signOut = await SubmitAsync(client, LogoutPath, [], formPath: "/");
         Assert.Equal(HttpStatusCode.Redirect, signOut.StatusCode);
 
         using var signedOut = await client.GetAsync(ExpensesPath);
         AssertRedirectsToLogin(signedOut);
+
+        // The server must reject the same cookie that worked before sign-out.
+        using var previous = await previousSession.GetAsync(ExpensesPath);
+        AssertRedirectsToLogin(previous);
+        using var independent = await otherSession.GetAsync(ExpensesPath);
+        Assert.Equal(HttpStatusCode.OK, independent.StatusCode);
     }
 
     [Fact]
@@ -155,6 +170,8 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
 
         var options = _app!.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
             .Get(IdentityConstants.ApplicationScheme);
+        Assert.Equal(TimeSpan.FromMinutes(30), options.ExpireTimeSpan);
+        Assert.False(options.SlidingExpiration);
         _clock.UtcNow += options.ExpireTimeSpan + TimeSpan.FromSeconds(1);
 
         using var expired = await client.GetAsync(ExpensesPath);

@@ -1,5 +1,6 @@
 using EasyExpenseTracker.Web.Data;
 using EasyExpenseTracker.Web.Identity;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -28,12 +29,18 @@ internal static class ApplicationSetup
             })
                 .AddEntityFrameworkStores<ApplicationDbContext>();
 
+            services.AddSingleton<ITicketStore, LocalTicketStore>();
+            services.AddOptions<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme)
+                .Configure<ITicketStore>((options, store) => options.SessionStore = store);
+
             services.ConfigureApplicationCookie(options =>
             {
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SameSite = SameSiteMode.Lax;
                 options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
                 options.LoginPath = "/Account/Login";
+                options.ExpireTimeSpan = LocalTicketStore.Lifetime;
+                options.SlidingExpiration = false;
             });
         }
 
