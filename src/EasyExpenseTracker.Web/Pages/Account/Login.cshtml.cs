@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace EasyExpenseTracker.Web.Pages.Account
 {
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("login")]
     public sealed class LoginModel : PageModel
     {
         private readonly SignInManager<ApplicationUser>? _signIn;
