@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using EasyExpenseTracker.Web;
+using EasyExpenseTracker.Web.Data;
 using EasyExpenseTracker.Web.Models;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
@@ -12,6 +13,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -44,6 +46,7 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     private readonly PostgreSqlTestDatabase _database = new();
     private readonly CapturedLogs _logs = new();
     private readonly TestClock _clock = new();
+    private readonly ImportSaveBarrier _importSaves = new();
     private WebApplication? _app;
     private NpgsqlDataSource? _applicationDataSource;
 
@@ -64,6 +67,7 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddSingleton<TimeProvider>(_clock);
         ApplicationSetup.AddServices(builder.Services, _applicationDataSource);
+        builder.Services.ConfigureDbContext<ApplicationDbContext>(options => options.AddInterceptors(_importSaves));
         builder.Services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme,
             options => options.TimeProvider = _clock);
 
@@ -443,6 +447,58 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         Assert.Contains("Brak zapisanych operacji", otherHtml);
         Assert.DoesNotContain("Obciążenie testowe", otherHtml);
         Assert.DoesNotContain("Wpływ testowy", otherHtml);
+    }
+
+    [Fact]
+    public async Task Import_RejectsOverlappingSavesAndReleasesCapacityForRetries()
+    {
+        using var owner = CreateClient();
+        using var second = CreateClient();
+        using var third = CreateClient();
+        await RegisterAndSignInAsync(owner);
+        await RegisterAndSignInAsync(second, "second@example.test");
+        await RegisterAndSignInAsync(third, "third@example.test");
+        var firstId = await PreviewBankImportAsync(owner);
+        var secondId = await PreviewBankImportAsync(second);
+        var thirdId = await PreviewBankImportAsync(third);
+
+        static Task<HttpResponseMessage> SaveAsync(HttpClient client, string id) =>
+            SubmitAsync(client, BankImportSavePath, new() { ["previewId"] = id }, BankImportPath);
+
+        // Pause inside EF, after the duplicate check, to keep the race window deterministic.
+        _importSaves.Pause();
+        var firstSave = SaveAsync(owner, firstId);
+        Task<HttpResponseMessage> secondSave;
+        try
+        {
+            await _importSaves.WaitForSaveAsync();
+            using var duplicate = await SaveAsync(owner, firstId).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(HttpStatusCode.TooManyRequests, duplicate.StatusCode);
+
+            secondSave = SaveAsync(second, secondId);
+            await _importSaves.WaitForSaveAsync();
+            using var busy = await SaveAsync(third, thirdId).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(HttpStatusCode.TooManyRequests, busy.StatusCode);
+            Assert.Equal(2, _importSaves.Arrivals);
+        }
+        finally
+        {
+            _importSaves.Resume();
+        }
+
+        using var saved = await firstSave;
+        using var alsoSaved = await secondSave;
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, alsoSaved.StatusCode);
+        using var retry = await SaveAsync(third, thirdId);
+        Assert.Equal(HttpStatusCode.Redirect, retry.StatusCode);
+        using var stale = await SaveAsync(owner, firstId);
+        Assert.Contains("Podgląd jest niedostępny", await ReadHtmlAsync(stale));
+
+        await using var db = _database.CreateContext();
+        var counts = await db.BankTransactions.GroupBy(row => row.UserId)
+            .Select(group => group.Count()).ToArrayAsync();
+        Assert.Equal(new[] { 2, 2, 2 }, counts);
     }
 
     [Fact]
@@ -985,6 +1041,34 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
 
     private static async Task<string> ReadHtmlAsync(HttpResponseMessage response) =>
         WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+
+    private sealed class ImportSaveBarrier : SaveChangesInterceptor
+    {
+        private readonly SemaphoreSlim _arrived = new(0);
+        private readonly TaskCompletionSource _resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _arrivals;
+        private volatile bool _paused;
+
+        public int Arrivals => Volatile.Read(ref _arrivals);
+        public void Pause() => _paused = true;
+        public void Resume() => _resume.TrySetResult();
+
+        public async Task WaitForSaveAsync() =>
+            Assert.True(await _arrived.WaitAsync(TimeSpan.FromSeconds(10)), "Import did not reach SaveChanges.");
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (_paused && !_resume.Task.IsCompleted &&
+                eventData.Context!.ChangeTracker.Entries<BankTransaction>().Any(e => e.State == EntityState.Added))
+            {
+                Interlocked.Increment(ref _arrivals);
+                _arrived.Release();
+                await _resume.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            }
+            return result;
+        }
+    }
 
     private sealed class TestClock : TimeProvider
     {
