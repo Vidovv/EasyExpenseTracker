@@ -2,7 +2,9 @@ using EasyExpenseTracker.Web.Data;
 using EasyExpenseTracker.Web.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Memory;
+using System.Threading.RateLimiting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
@@ -40,8 +42,36 @@ internal static class ApplicationSetup
         services.AddKeyedSingleton<IMemoryCache>("bank-import", (_, _) =>
         new MemoryCache(new MemoryCacheOptions { SizeLimit = 16 }));
 
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (rejection, cancellation) =>
+            {
+                var response = rejection.HttpContext.Response;
+                response.ContentType = "text/plain; charset=utf-8";
+                response.Headers.RetryAfter = "60";
+                await response.WriteAsync("Za dużo prób. Spróbuj ponownie za minutę.", cancellation);
+            };
+        });
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddRazorPages();
+    }
+
+    private static RateLimitPartition<string> PostLimit(HttpContext context, string policy, int limit,
+        string? userId = null)
+    {
+        if (!HttpMethods.IsPost(context.Request.Method))
+            return RateLimitPartition.GetNoLimiter("read");
+
+        var key = userId ?? context.Connection.RemoteIpAddress?.ToString() ?? "local";
+        return RateLimitPartition.GetSlidingWindowLimiter($"{policy}:{key}", _ => new SlidingWindowRateLimiterOptions
+        {
+            PermitLimit = limit,
+            Window = TimeSpan.FromMinutes(1),
+            SegmentsPerWindow = 6,
+            QueueLimit = 0
+        });
     }
 
     internal static void ConfigureDatabase(DbContextOptionsBuilder options, NpgsqlDataSource database) =>
@@ -64,6 +94,7 @@ internal static class ApplicationSetup
             app.UseAuthentication();
         }
 
+        app.UseRateLimiter();
         app.UseAuthorization();
         app.MapStaticAssets();
         app.MapRazorPages().WithStaticAssets();
