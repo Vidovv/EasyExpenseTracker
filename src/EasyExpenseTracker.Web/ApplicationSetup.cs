@@ -14,6 +14,9 @@ namespace EasyExpenseTracker.Web;
 
 internal static class ApplicationSetup
 {
+    internal const string CsvPolicy = "csv";
+    private const int MaxConcurrentImports = 2;
+
     internal static void AddServices(IServiceCollection services, NpgsqlDataSource? database)
     {
         if (database is not null)
@@ -55,7 +58,12 @@ internal static class ApplicationSetup
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy("csv", context => PostLimit(context, "csv", 12,
+            // Hold both permits through the response, including the duplicate check and SaveChanges.
+            // Acquire the account permit first so retries cannot occupy other accounts' slots.
+            options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+                ImportConcurrency(perAccount: true),
+                ImportConcurrency(perAccount: false));
+            options.AddPolicy(CsvPolicy, context => PostLimit(context, CsvPolicy, 12,
                 context.User.FindFirstValue(ClaimTypes.NameIdentifier)));
             options.OnRejected = async (rejection, cancellation) =>
             {
@@ -75,6 +83,22 @@ internal static class ApplicationSetup
         services.TryAddSingleton(TimeProvider.System);
         services.AddRazorPages();
     }
+
+    private static PartitionedRateLimiter<HttpContext> ImportConcurrency(bool perAccount) =>
+        PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        {
+            if (!HttpMethods.IsPost(context.Request.Method) ||
+                context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName != CsvPolicy ||
+                context.User.FindFirstValue(ClaimTypes.NameIdentifier) is not { } account)
+                return RateLimitPartition.GetNoLimiter("skip");
+
+            return RateLimitPartition.GetConcurrencyLimiter(perAccount ? account : "all",
+                _ => new ConcurrencyLimiterOptions
+                {
+                    PermitLimit = perAccount ? 1 : MaxConcurrentImports,
+                    QueueLimit = 0
+                });
+        });
 
     private static RateLimitPartition<string> PostLimit(HttpContext context, string policy, int limit,
         string? userId = null)

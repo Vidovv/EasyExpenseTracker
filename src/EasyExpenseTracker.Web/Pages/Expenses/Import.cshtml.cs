@@ -20,7 +20,7 @@ using Npgsql;
 namespace EasyExpenseTracker.Web.Pages.Expenses
 {
     [Authorize]
-    [EnableRateLimiting("csv")]
+    [EnableRateLimiting(ApplicationSetup.CsvPolicy)]
     [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
     [RequestSizeLimit(ImportModel.MaxCsvBytes + 64 * 1024)]
     [RequestFormLimits(
