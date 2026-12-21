@@ -39,13 +39,15 @@ namespace EasyExpenseTracker.Web.Pages.Account
             var user = new ApplicationUser { UserName = email, Email = email };
             var result = await _users.CreateAsync(user, Input.Password);
 
-            if(!result.Succeeded)
+            var duplicate = !result.Succeeded && result.Errors.Any() &&
+                result.Errors.All(error => error.Code is "DuplicateUserName" or "DuplicateEmail");
+            if (!result.Succeeded && !duplicate)
             {
                 ModelState.AddModelError(string.Empty, "Nie udało się utworzyć konta. Sprawdź dane formularza");
                 return Page();
             }
 
-            StatusMessage = "Konto zostało utworzone. Możesz się teraz zalogować.";
+            StatusMessage = "Jeśli konto jest gotowe, możesz się zalogować. Istniejące hasło pozostaje bez zmian.";
             return RedirectToPage();
         }
 
