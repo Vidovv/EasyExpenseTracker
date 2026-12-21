@@ -379,6 +379,21 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_LimitsPostsPerUser()
+    {
+        using var owner = CreateClient();
+        using var other = CreateClient();
+        await RegisterAndSignInAsync(owner);
+        await RegisterAndSignInAsync(other, "drugie-konto@example.test");
+        for (var i = 0; i < 12; i++)
+            await PreviewBankImportAsync(owner);
+
+        using var limited = await SubmitAsync(owner, BankImportSavePath, new(), BankImportPath);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        await ImportTestStatementAsync(other);
+    }
+
+    [Fact]
     public async Task BankImport_OwnerCanDeleteAndReimportOnlyTheSelectedStatement()
     {
         using var owner = CreateClient();

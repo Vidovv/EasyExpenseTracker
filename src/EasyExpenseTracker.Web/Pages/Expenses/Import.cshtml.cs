@@ -7,6 +7,7 @@ using EasyExpenseTracker.Web.Identity;
 using EasyExpenseTracker.Web.Models;
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Identity;
@@ -19,6 +20,7 @@ using Npgsql;
 namespace EasyExpenseTracker.Web.Pages.Expenses
 {
     [Authorize]
+    [EnableRateLimiting("csv")]
     [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
     [RequestSizeLimit(ImportModel.MaxCsvBytes + 64 * 1024)]
     [RequestFormLimits(

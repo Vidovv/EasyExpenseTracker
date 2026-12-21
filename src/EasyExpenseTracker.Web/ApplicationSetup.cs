@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Memory;
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
@@ -45,6 +46,8 @@ internal static class ApplicationSetup
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy("csv", context => PostLimit(context, "csv", 12,
+                context.User.FindFirstValue(ClaimTypes.NameIdentifier)));
             options.OnRejected = async (rejection, cancellation) =>
             {
                 var response = rejection.HttpContext.Response;
