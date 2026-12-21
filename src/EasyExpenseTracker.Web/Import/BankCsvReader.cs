@@ -14,6 +14,8 @@ namespace EasyExpenseTracker.Web.Import
 
     public static class BankCsvReader
     {
+        public const int MaxOperations = 5000;
+
         private static readonly string[] Header =
             ["#Data operacji", "#Opis operacji", "#Rachunek", "#Kategoria", "#Kwota"];
 
@@ -44,6 +46,9 @@ namespace EasyExpenseTracker.Web.Import
             {
                 if (fields.All(string.IsNullOrWhiteSpace))
                     continue;
+
+                if (operations.Count >= MaxOperations)
+                    throw new InvalidDataException($"Plik może zawierać maksymalnie {MaxOperations} operacji.");
 
                 operations.Add(ParseOperation(fields, operations.Count + 1));
             }
