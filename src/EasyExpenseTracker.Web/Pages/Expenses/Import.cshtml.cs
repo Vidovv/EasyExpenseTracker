@@ -26,6 +26,7 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
         MultipartBodyLengthLimit = ImportModel.MaxCsvBytes)]
     public class ImportModel : PageModel
     {
+        private static readonly object PreviewGate = new();
         private const int MaxCsvBytes = 1024 * 1024;
 
         private readonly ApplicationDbContext _db;
@@ -43,7 +44,7 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
         }
 
         private sealed record PendingImport(
-            string FileHash, IReadOnlyList<BankOperationDraft> Rows);
+            Guid Id, string FileHash, IReadOnlyList<BankOperationDraft> Rows);
 
         public Guid PreviewId { get; private set; }
 
@@ -102,14 +103,16 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
                     throw new InvalidDataException("Opis lub kategoria zawiera niedozwolony znak.");
 
                 var previewId = Guid.NewGuid();
-                var key = (userId, previewId);
+                // The user owns one slot. A stale tab must never save its replacement.
+                lock (PreviewGate)
+                {
+                    _previews.Set(userId, new PendingImport(previewId, fileHash, rows),
+                        new MemoryCacheEntryOptions()
+                            .SetSize(1)
+                            .SetAbsoluteExpiration(TimeSpan.FromMinutes(5)));
+                }
 
-                _previews.Set(key, new PendingImport(fileHash, rows),
-                    new MemoryCacheEntryOptions()
-                        .SetSize(1)
-                        .SetAbsoluteExpiration(TimeSpan.FromMinutes(5)));
-
-                if (!_previews.TryGetValue(key, out _))
+                if (!_previews.TryGetValue(userId, out PendingImport? current) || current?.Id != previewId)
                 {
                     ModelState.AddModelError(nameof(CsvFile),
                         "Brak miejsca na kolejny podgląd. Spróbuj za kilka minut.");
@@ -136,10 +139,9 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
             if (!Guid.TryParse(_users.GetUserId(User), out var userId))
                 return Challenge();
 
-            var key = (userId, previewId);
             if (!ModelState.IsValid ||
-                !_previews.TryGetValue(key, out PendingImport? preview) ||
-                preview is null)
+                !_previews.TryGetValue(userId, out PendingImport? preview) ||
+                preview is null || preview.Id != previewId)
             {
                 ModelState.AddModelError(string.Empty,
                     "Podgląd jest niedostępny. Wybierz plik i wygeneruj go ponownie.");
@@ -184,7 +186,11 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
                 }
             }
 
-            _previews.Remove(key);
+            lock (PreviewGate)
+            {
+                if (_previews.TryGetValue(userId, out PendingImport? current) && current?.Id == previewId)
+                    _previews.Remove(userId);
+            }
             StatusMessage = alreadySaved
                 ? "Ten wyciąg został już zapisany."
                 : $"Zapisano operacje: {preview.Rows.Count}.";
