@@ -187,6 +187,8 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         await RegisterAsync(client, password);
 
         var identityOptions = _app!.Services.GetRequiredService<IOptions<IdentityOptions>>().Value;
+        Assert.Equal(5, identityOptions.Lockout.MaxFailedAccessAttempts);
+        Assert.Equal(TimeSpan.FromMinutes(1), identityOptions.Lockout.DefaultLockoutTimeSpan);
         await using (var db = _database.CreateContext())
         {
             var user = await db.Users.SingleAsync();
@@ -213,6 +215,21 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
 
         using var protectedPage = await client.GetAsync(ExpensesPath);
         AssertRedirectsToLogin(protectedPage);
+    }
+
+    [Fact]
+    public async Task Login_LimitsPostsAndKeepsTheFormAvailable()
+    {
+        using var client = CreateClient();
+        for (var i = 0; i < 4; i++)
+        {
+            using var response = await SubmitAsync(client, LoginPath, AccountFields(Email, NewPassword()));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        using var limited = await SubmitAsync(client, LoginPath, AccountFields(Email, NewPassword()));
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        using var form = await client.GetAsync(LoginPath);
+        Assert.Equal(HttpStatusCode.OK, form.StatusCode);
     }
 
     [Fact]

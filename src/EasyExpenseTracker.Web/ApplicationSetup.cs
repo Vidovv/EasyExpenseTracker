@@ -22,6 +22,8 @@ internal static class ApplicationSetup
             services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
             {
                 options.User.RequireUniqueEmail = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(1);
                 options.Password.RequiredLength = 15;
                 options.Password.RequireDigit = false;
                 options.Password.RequireLowercase = false;
@@ -52,6 +54,12 @@ internal static class ApplicationSetup
                 response.Headers.RetryAfter = "60";
                 await response.WriteAsync("Za dużo prób. Spróbuj ponownie za minutę.", cancellation);
             };
+        });
+
+        services.Configure<RateLimiterOptions>(options =>
+        {
+            options.AddPolicy("login", context => PostLimit(context, "login", 4));
+            options.AddPolicy("registration", context => PostLimit(context, "registration", 5));
         });
 
         services.TryAddSingleton(TimeProvider.System);

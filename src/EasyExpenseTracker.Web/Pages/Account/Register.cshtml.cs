@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace EasyExpenseTracker.Web.Pages.Account
 {
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("registration")]
     public sealed class RegisterModel : PageModel
     {
         private readonly UserManager<ApplicationUser>? _users;
