@@ -33,12 +33,21 @@ namespace EasyExpenseTracker.Web.Pages.Account
             if (!ModelState.IsValid)
                 return Page();
 
-            var result = await _signIn.PasswordSignInAsync(
-                Input.Email.Trim(), Input.Password,
-                isPersistent: false, lockoutOnFailure: true);
-
-            if (result.Succeeded)
-                return RedirectToPage("/Index");
+            var users = _signIn.UserManager;
+            var user = await users.FindByNameAsync(Input.Email.Trim());
+            if (user is null || (users.SupportsUserLockout && await users.IsLockedOutAsync(user)))
+            {
+                // Approximate the password verification cost even when Identity would exit early.
+                // Discard the result. No authentication or database write happens on this path.
+                _ = users.PasswordHasher.HashPassword(new ApplicationUser(), Input.Password);
+            }
+            else
+            {
+                var result = await _signIn.PasswordSignInAsync(user, Input.Password,
+                    isPersistent: false, lockoutOnFailure: true);
+                if (result.Succeeded)
+                    return RedirectToPage("/Index");
+            }
 
             ModelState.AddModelError(string.Empty, "Nie udało się zalogować. Sprawdź wpisane dane");
             return Page();
