@@ -14,6 +14,9 @@ services:
       - "listen_addresses=*"
       - -c
       - ssl=on
+      # OpenSSL 3.5 prefers hybrid groups. Keep P-384 for clients without ML-KEM.
+      - -c
+      - ssl_groups=SecP384r1MLKEM1024:X25519MLKEM768/P-384
       - -c
       - ssl_cert_file=/etc/eet-db.crt
       - -c
