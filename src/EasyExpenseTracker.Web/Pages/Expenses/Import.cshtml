@@ -20,7 +20,8 @@
         <label asp-for="CsvFile" class="form-label">Plik CSV</label>
         <input asp-for="CsvFile" type="file" accept=".csv" class="form-control"
         aria-describedby="csv-help" />
-        <div id="csv-help" class="form-text">Maksymalny rozmiar pliku to 1 MiB.</div>
+        <div id="csv-help" class="form-text">Maksymalny rozmiar pliku to 1 MiB.
+            Nowy podgląd zastępuje poprzedni na tym koncie. Podgląd wygasa po 5 minutach.</div>
         <span asp-validation-for="CsvFile" class="text-danger"></span>
     </div>
     <button type="submit" class="btn btn-primary">Pokaż podgląd</button>

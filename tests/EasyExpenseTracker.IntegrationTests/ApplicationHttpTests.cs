@@ -326,6 +326,30 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_OnePreviewPerOwnerKeepsOtherAccountsAndNewTabsIndependent()
+    {
+        using var owner = CreateClient();
+        using var other = CreateClient();
+        await RegisterAndSignInAsync(owner);
+        await RegisterAndSignInAsync(other, "drugie-konto@example.test");
+        var first = await PreviewBankImportAsync(owner);
+        var independent = await PreviewBankImportAsync(other);
+        var latest = await PreviewBankImportAsync(owner, BankCsv.Replace("100,00 PLN", "200,00 PLN"));
+
+        using var stale = await SubmitAsync(owner, BankImportSavePath, new() { ["previewId"] = first }, BankImportPath);
+        Assert.Contains("Podgląd jest niedostępny", await ReadHtmlAsync(stale));
+        await using var db = _database.CreateContext();
+        Assert.False(await db.BankTransactions.AnyAsync());
+
+        using var save = await SubmitAsync(owner, BankImportSavePath, new() { ["previewId"] = latest }, BankImportPath);
+        Assert.Equal(HttpStatusCode.Redirect, save.StatusCode);
+        using var separate = await SubmitAsync(other, BankImportSavePath, new() { ["previewId"] = independent }, BankImportPath);
+        Assert.Equal(HttpStatusCode.Redirect, separate.StatusCode);
+        Assert.Equal(4, await db.BankTransactions.CountAsync());
+        Assert.Equal(1, await db.BankTransactions.CountAsync(row => row.Amount == 200m));
+    }
+
+    [Fact]
     public async Task BankImport_ConfirmsOnceAndShowsOnlyOwnerTransactions()
     {
         using var owner = CreateClient();
