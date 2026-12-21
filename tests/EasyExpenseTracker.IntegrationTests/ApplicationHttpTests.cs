@@ -139,10 +139,19 @@ public sealed class ApplicationHttpTests : IAsyncLifetime
         Assert.False(await db.Users.AnyAsync());
 
         var password = NewPassword();
-        await RegisterAsync(client, password);
+        using var original = await SubmitAsync(client, RegisterPath, AccountFields(Email, password));
+        Assert.Equal(HttpStatusCode.Redirect, original.StatusCode);
+        using var created = await client.GetAsync(RegisterPath);
+        const string message = "Jeśli konto jest gotowe, możesz się zalogować.";
+        Assert.Contains(message, await ReadHtmlAsync(created));
         using var duplicate = await SubmitAsync(client, RegisterPath, AccountFields(Email.ToUpperInvariant(), NewPassword()));
-        Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, duplicate.StatusCode);
+        Assert.Equal(original.Headers.Location, duplicate.Headers.Location);
+        using var repeated = await client.GetAsync(RegisterPath);
+        Assert.Contains(message, await ReadHtmlAsync(repeated));
         Assert.Equal(Email, (await db.Users.SingleAsync()).Email);
+        using var login = await SubmitAsync(client, LoginPath, AccountFields(Email, password));
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
     }
 
     [Fact]
