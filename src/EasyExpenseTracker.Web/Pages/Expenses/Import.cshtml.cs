@@ -146,6 +146,12 @@ namespace EasyExpenseTracker.Web.Pages.Expenses
                 return Page();
             }
 
+            if (preview.Rows.Count > BankCsvReader.MaxOperations)
+            {
+                ModelState.AddModelError(string.Empty, $"Plik przekracza limit {BankCsvReader.MaxOperations} operacji.");
+                return Page();
+            }
+
             var alreadySaved = await _db.BankTransactions.AnyAsync(
                 item => item.UserId == userId && item.ImportFileHash == preview.FileHash,
                 cancellationToken);

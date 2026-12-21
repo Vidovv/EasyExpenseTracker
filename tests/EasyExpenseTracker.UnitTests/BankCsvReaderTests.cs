@@ -36,6 +36,18 @@ public class BankCsvReaderTests
         Assert.Equal(description, Assert.Single(BankCsvReader.Read(source)).Description);
     }
 
+    [Fact]
+    public void Read_EnforcesLimitBeforeBuildingThePreview()
+    {
+        const string header = "#Data operacji;#Opis operacji;#Rachunek;#Kategoria;#Kwota\n";
+        const string row = "2026-11-05;Zakupy;Test;Inne;-12,50 PLN\n";
+        var csv = header + string.Concat(Enumerable.Repeat(row, BankCsvReader.MaxOperations));
+        using var valid = new StringReader(csv);
+        Assert.Equal(BankCsvReader.MaxOperations, BankCsvReader.Read(valid).Count);
+        using var oversized = new StringReader(csv + row);
+        Assert.Throws<InvalidDataException>(() => BankCsvReader.Read(oversized));
+    }
+
     [Theory]
     [InlineData("2026-02-30", "-12,50 PLN")]
     [InlineData("2026-11-05", "-12,501 PLN")]

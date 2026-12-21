@@ -21,6 +21,7 @@
         <input asp-for="CsvFile" type="file" accept=".csv" class="form-control"
         aria-describedby="csv-help" />
         <div id="csv-help" class="form-text">Maksymalny rozmiar pliku to 1 MiB.</div>
+        <p class="form-text">Jeden plik może zawierać do @EasyExpenseTracker.Web.Import.BankCsvReader.MaxOperations operacji.</p>
         <span asp-validation-for="CsvFile" class="text-danger"></span>
     </div>
     <button type="submit" class="btn btn-primary">Pokaż podgląd</button>
